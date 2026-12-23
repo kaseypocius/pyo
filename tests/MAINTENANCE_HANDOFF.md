@@ -12,7 +12,9 @@ Concise cross-agent status tracker for **Codex**, **Antigravity**, and the repos
      - Float32 circular delay-line heap buffer over-read (`self->buffer[sr + 1]` at `winsize=0.15, transpo=0` for `48/96/192 kHz`, confirmed via AddressSanitizer `heap-buffer-overflow`).
      - Multi-wrap phase out-of-bounds `ENVELOPE` read when `|inc| >= 1.0` (e.g. `transpo=60, winsize=0.0005`, confirmed via UBSan `index -1783 out of bounds for type 'float [8193]'`).
   2. [PR #4](https://github.com/kaseypocius/pyo/pull/4) — `antigravity/delay-circular-buffer-bounds` (`11ad28b`): Fixes circular-buffer float32 wrap rounding heap over-reads (`Delay`, `Allpass`), `AllpassWG` pre-clamp `detune` underflow (`heap-use-after-free`), `SDelay` `NaN` signed integer overflow, and adds `NaN`-safe guards + floor-based wrap helpers across `Delay`, `Allpass`, `AllpassWG`, `SDelay`, `SmoothDelay`, `WGVerb`, and `STRev` with `tests/pytests/test_delay_buffer_bounds.py`.
-  3. [PR #3](https://github.com/kaseypocius/pyo/pull/3) — `antigravity/maintenance-handoff`: This handoff document.
+  3. [PR #5](https://github.com/kaseypocius/pyo/pull/5) — `antigravity/lcg-seed-and-oscbank-bounds` (`0ee2b79`): Fixes signed 32-bit LCG integer overflows (`oscbankmodule.c:103,134,157` and `noisemodule.c:54`), `OscBank_clip` heap-buffer-overflow/SEGV, `Chorus_process_ia` missing `depth` clamp (`heap-buffer-overflow`), `Chorus_process_ai` missing `feedback` clamp, and `NaN`/wrap bounds across `Chorus` with `tests/pytests/test_lcg_oscbank_chorus_bounds.py`.
+  4. [PR #6](https://github.com/kaseypocius/pyo/pull/6) — `antigravity/oscil-matrix-interp-bounds` (`3803f8d`): Fixes `OscTrig`/`TableRead` `heap-use-after-free`, `SuperSaw`/`Sine`/`SineLoop`/`FM`/`CrossFM`/`SumOsc` UBSan OOB + SEGV, `Osc`/`Pointer2` `cubic` `heap-buffer-overflow`, and `MatrixPointer` SEGV across `src/objects/oscilmodule.c`, `src/objects/matrixmodule.c`, and `src/engine/interpolation.c` with `tests/pytests/test_oscil_matrix_interp_bounds.py`.
+  5. [PR #3](https://github.com/kaseypocius/pyo/pull/3) — `antigravity/maintenance-handoff`: This handoff document.
 
 ## Verified Environment & Results (Linux x86_64)
 
@@ -29,6 +31,18 @@ Concise cross-agent status tracker for **Codex**, **Antigravity**, and the repos
   - 32-bit ASan+UBSan (`-fsanitize=address,bounds,undefined`, `halt_on_error=1`): **171/171** passed (`test_delay_buffer_bounds.py` + `test_baseObjects.py` + `test_functions.py`, `2.99s`).
   - 32-bit `pyo` and 64-bit `pyo64` UBSan (`-fsanitize=bounds,undefined`, `halt_on_error=1`): **52/52** passed in both precisions (`0.32s` / `0.31s`).
   - Bit-exact DSP check vs `658c074` (`Delay`, `Allpass`, `AllpassWG`, `SDelay`, `SmoothDelay`, `WGVerb`, `STRev`; 48 kHz, 0.25 s): all **`max_abs_diff = 0.0`**.
+- **Patched (`antigravity/lcg-seed-and-oscbank-bounds`, `0ee2b79`)**:
+  - 32-bit ASan+UBSan (`halt_on_error=1`): **18/18** passed in `test_lcg_oscbank_chorus_bounds.py` (`0.21s`) and **119/119** passed in `test_baseObjects.py` + `test_functions.py` (`6.85s`).
+  - 64-bit `pyo64` UBSan (`halt_on_error=1`): **18/18** passed (`0.16s`).
+  - Bit-exact DSP check vs `658c074` (10 finite normal `OscBank`, `Noise`, and `Chorus` cases, 48 kHz, `globalseed=42`): all **`max_abs_diff = 0.0`**.
+  - `git merge-tree`: 0 conflicts vs PR #2 and PR #4.
+- **Patched (`antigravity/oscil-matrix-interp-bounds`, `3803f8d`)**:
+  - 32-bit ASan+UBSan (`halt_on_error=1`): **45/45** passed in `test_oscil_matrix_interp_bounds.py` (`0.21s`).
+  - 64-bit `pyo64` UBSan (`halt_on_error=1`): **45/45** passed (`0.14s`).
+  - Bit-exact DSP check vs `658c074` (23 finite normal `Sine`, `SineLoop`, `FM`, `CrossFM`, `SumOsc`, `SuperSaw`, `Osc`, `OscLoop`, `OscTrig`, `Pointer`, `Pointer2`, `TableRead`, and `MatrixPointer` cases, 48 kHz, `globalseed=42`): all **`max_abs_diff = 0.0`**.
+  - `git merge-tree`: 0 conflicts vs PR #2, PR #4, and PR #5.
+- **Combined Cecilia5 native DSP UBSan sweep (PR #2 + PR #4 + PR #5 + PR #6, `--minimal --fast-compile`, 32-bit UBSan `halt_on_error=1`)**:
+  - **67/67 passed** (`563.38s`) across `test_shipped_modules`, `test_spectral_audio`, `test_synthesis_audio`, `test_new_synthesis_audio`, `test_physical_and_spatial_audio`, `test_ultimate_wavetable`, `test_core_dsp_utilities`, and `test_detuned_voice_routing` with **0 UBSan errors** (using a headless `pa_get_default_devices_from_host` shim for `--minimal` pyo).
 
 ## Remaining Work (Requires macOS / Apple Silicon / Hardware)
 
