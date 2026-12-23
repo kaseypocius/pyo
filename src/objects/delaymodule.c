@@ -43,17 +43,46 @@ typedef struct
     MYFLT *buffer; // samples memory
 } Delay;
 
+static inline MYFLT
+delay_read_interp(const MYFLT *buf, long size, MYFLT xind)
+{
+    long ind;
+    MYFLT frac;
+
+    if (size <= 0 || !isfinite(xind))
+        return (MYFLT)0.0;
+
+    if (xind < (MYFLT)0.0 || xind >= (MYFLT)size)
+    {
+        xind -= MYFLOOR(xind / (MYFLT)size) * (MYFLT)size;
+        if (xind < (MYFLT)0.0 || xind >= (MYFLT)size)
+            xind = (MYFLT)0.0;
+    }
+
+    ind = (long)xind;
+    if (ind < 0 || ind >= size)
+    {
+        ind = 0;
+        frac = (MYFLT)0.0;
+    }
+    else
+    {
+        frac = xind - (MYFLT)ind;
+    }
+
+    return buf[ind] + (buf[ind + 1] - buf[ind]) * frac;
+}
+
 static void
 Delay_process_ii(Delay *self)
 {
-    MYFLT val, xind, frac;
+    MYFLT val, xind;
     int i;
-    long ind;
 
     MYFLT del = PyFloat_AS_DOUBLE(self->delay);
     MYFLT feed = PyFloat_AS_DOUBLE(self->feedback);
 
-    if (del < self->oneOverSr)
+    if (!(del >= self->oneOverSr))
         del = self->oneOverSr;
     else if (del > self->maxdelay)
         del = self->maxdelay;
@@ -71,12 +100,7 @@ Delay_process_ii(Delay *self)
     {
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         self->data[i] = val;
 
         self->buffer[self->in_count] = in[i] + (val * feed);
@@ -94,9 +118,8 @@ Delay_process_ii(Delay *self)
 static void
 Delay_process_ai(Delay *self)
 {
-    MYFLT val, xind, frac, sampdel, del;
+    MYFLT val, xind, sampdel, del;
     int i;
-    long ind;
 
     MYFLT *delobj = Stream_getData((Stream *)self->delay_stream);
     MYFLT feed = PyFloat_AS_DOUBLE(self->feedback);
@@ -112,7 +135,7 @@ Delay_process_ai(Delay *self)
     {
         del = delobj[i];
 
-        if (del < self->oneOverSr)
+        if (!(del >= self->oneOverSr))
             del = self->oneOverSr;
         else if (del > self->maxdelay)
             del = self->maxdelay;
@@ -120,12 +143,7 @@ Delay_process_ai(Delay *self)
         sampdel = del * self->sr;
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         self->data[i] = val;
 
         self->buffer[self->in_count] = in[i]  + (val * feed);
@@ -143,14 +161,13 @@ Delay_process_ai(Delay *self)
 static void
 Delay_process_ia(Delay *self)
 {
-    MYFLT val, xind, frac, feed;
+    MYFLT val, xind, feed;
     int i;
-    long ind;
 
     MYFLT del = PyFloat_AS_DOUBLE(self->delay);
     MYFLT *fdb = Stream_getData((Stream *)self->feedback_stream);
 
-    if (del < self->oneOverSr)
+    if (!(del >= self->oneOverSr))
         del = self->oneOverSr;
     else if (del > self->maxdelay)
         del = self->maxdelay;
@@ -163,12 +180,7 @@ Delay_process_ia(Delay *self)
     {
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         self->data[i] = val;
 
         feed = fdb[i];
@@ -193,9 +205,8 @@ Delay_process_ia(Delay *self)
 static void
 Delay_process_aa(Delay *self)
 {
-    MYFLT val, xind, frac, sampdel, feed, del;
+    MYFLT val, xind, sampdel, feed, del;
     int i;
-    long ind;
 
     MYFLT *delobj = Stream_getData((Stream *)self->delay_stream);
     MYFLT *fdb = Stream_getData((Stream *)self->feedback_stream);
@@ -206,7 +217,7 @@ Delay_process_aa(Delay *self)
     {
         del = delobj[i];
 
-        if (del < self->oneOverSr)
+        if (!(del >= self->oneOverSr))
             del = self->oneOverSr;
         else if (del > self->maxdelay)
             del = self->maxdelay;
@@ -214,12 +225,7 @@ Delay_process_aa(Delay *self)
         sampdel = del * self->sr;
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         self->data[i] = val;
 
         feed = fdb[i];
@@ -547,8 +553,8 @@ SDelay_process_i(SDelay *self)
 
     MYFLT del = PyFloat_AS_DOUBLE(self->delay);
 
-    if (del < 0.)
-        del = 0.;
+    if (!(del >= (MYFLT)0.0))
+        del = (MYFLT)0.0;
     else if (del > self->maxdelay)
         del = self->maxdelay;
 
@@ -601,8 +607,8 @@ SDelay_process_a(SDelay *self)
     {
         del = delobj[i];
 
-        if (del < 0.)
-            del = 0.;
+        if (!(del >= (MYFLT)0.0))
+            del = (MYFLT)0.0;
         else if (del > self->maxdelay)
             del = self->maxdelay;
 
@@ -930,7 +936,7 @@ Waveguide_process_ii(Waveguide *self)
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
 
     /* Check boundaries */
-    if (fr < self->minfreq)
+    if (!(fr >= self->minfreq))
         fr = self->minfreq;
     else if (fr >= self->nyquist)
         fr = self->nyquist;
@@ -1119,7 +1125,7 @@ Waveguide_process_ia(Waveguide *self)
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
 
     /* Check boundaries */
-    if (fr < self->minfreq)
+    if (!(fr >= self->minfreq))
         fr = self->minfreq;
     else if (fr >= self->nyquist)
         fr = self->nyquist;
@@ -1635,8 +1641,7 @@ static void
 AllpassWG_process_iii(AllpassWG *self)
 {
     int i, j;
-    long ind;
-    MYFLT val, y, xind, sampdel, frac, freqshift, alpsampdel, alpsampdelin, alpdetune;
+    MYFLT val, y, xind, sampdel, freqshift, alpsampdel, alpsampdelin, alpdetune;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT fr = PyFloat_AS_DOUBLE(self->freq);
@@ -1644,7 +1649,7 @@ AllpassWG_process_iii(AllpassWG *self)
     MYFLT detune = PyFloat_AS_DOUBLE(self->detune);
 
     /* Check boundaries */
-    if (fr < self->minfreq)
+    if (!(fr >= self->minfreq))
         fr = self->minfreq;
     else if (fr >= self->nyquist)
         fr = self->nyquist;
@@ -1656,13 +1661,13 @@ AllpassWG_process_iii(AllpassWG *self)
     else if (feed < 0)
         feed = 0;
 
-    freqshift = detune * 0.5 + 1.;
-    detune = detune * 0.95 + 0.05;
+    if (!(detune >= (MYFLT)0.0))
+        detune = (MYFLT)0.0;
+    else if (detune > (MYFLT)1.0)
+        detune = (MYFLT)1.0;
 
-    if (detune < 0.05)
-        detune = 0.05;
-    else if (detune > 1.0)
-        detune = 1.0;
+    freqshift = detune * (MYFLT)0.5 + (MYFLT)1.0;
+    detune = detune * (MYFLT)0.95 + (MYFLT)0.05;
 
     sampdel = self->sr / (fr * freqshift);
     alpdetune = detune * self->alpsize;
@@ -1672,24 +1677,14 @@ AllpassWG_process_iii(AllpassWG *self)
         /* pick a new value in the delay line */
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
 
         /* all-pass filter */
         for (j = 0; j < 3; j++)
         {
             xind = self->alp_in_count[j] - (alpdetune * alp_chorus_factor[j]);
 
-            if (xind < 0)
-                xind += self->alpsize;
-
-            ind = (long)xind;
-            frac = xind - ind;
-            alpsampdel = self->alpbuffer[j][ind] + (self->alpbuffer[j][ind + 1] - self->alpbuffer[j][ind]) * frac;
+            alpsampdel = delay_read_interp(self->alpbuffer[j], self->alpsize, xind);
             alpsampdelin = val + ((val - alpsampdel) * alp_feedback);
             val = alpsampdelin * alp_feedback + alpsampdel;
             /* write current allpass value in the allpass delay line */
@@ -1726,8 +1721,7 @@ static void
 AllpassWG_process_aii(AllpassWG *self)
 {
     int i, j;
-    long ind;
-    MYFLT val, y, xind, sampdel, frac, fr, freqshift, alpsampdel, alpsampdelin, alpdetune;
+    MYFLT val, y, xind, sampdel, fr, freqshift, alpsampdel, alpsampdelin, alpdetune;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT *freq = Stream_getData((Stream *)self->freq_stream);
@@ -1741,13 +1735,13 @@ AllpassWG_process_aii(AllpassWG *self)
     else if (feed < 0)
         feed = 0;
 
-    freqshift = detune * 0.5 + 1.;
-    detune = detune * 0.95 + 0.05;
+    if (!(detune >= (MYFLT)0.0))
+        detune = (MYFLT)0.0;
+    else if (detune > (MYFLT)1.0)
+        detune = (MYFLT)1.0;
 
-    if (detune < 0.05)
-        detune = 0.05;
-    else if (detune > 1.0)
-        detune = 1.0;
+    freqshift = detune * (MYFLT)0.5 + (MYFLT)1.0;
+    detune = detune * (MYFLT)0.95 + (MYFLT)0.05;
 
     alpdetune = detune * self->alpsize;
 
@@ -1755,7 +1749,7 @@ AllpassWG_process_aii(AllpassWG *self)
     {
         fr = freq[i];
 
-        if (fr < self->minfreq)
+        if (!(fr >= self->minfreq))
             fr = self->minfreq;
         else if (fr >= self->nyquist)
             fr = self->nyquist;
@@ -1764,24 +1758,14 @@ AllpassWG_process_aii(AllpassWG *self)
         sampdel = self->sr / (fr * freqshift);
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
 
         /* all-pass filter */
         for (j = 0; j < 3; j++)
         {
             xind = self->alp_in_count[j] - (alpdetune * alp_chorus_factor[j]);
 
-            if (xind < 0)
-                xind += self->alpsize;
-
-            ind = (long)xind;
-            frac = xind - ind;
-            alpsampdel = self->alpbuffer[j][ind] + (self->alpbuffer[j][ind + 1] - self->alpbuffer[j][ind]) * frac;
+            alpsampdel = delay_read_interp(self->alpbuffer[j], self->alpsize, xind);
             alpsampdelin = val + ((val - alpsampdel) * alp_feedback);
             val = alpsampdelin * alp_feedback + alpsampdel;
             /* write current allpass value in the allpass delay line */
@@ -1818,8 +1802,7 @@ static void
 AllpassWG_process_iai(AllpassWG *self)
 {
     int i, j;
-    long ind;
-    MYFLT val, y, xind, sampdel, frac, feed, freqshift, alpsampdel, alpsampdelin, alpdetune;
+    MYFLT val, y, xind, sampdel, feed, freqshift, alpsampdel, alpsampdelin, alpdetune;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT fr = PyFloat_AS_DOUBLE(self->freq);
@@ -1827,18 +1810,18 @@ AllpassWG_process_iai(AllpassWG *self)
     MYFLT detune = PyFloat_AS_DOUBLE(self->detune);
 
     /* Check boundaries */
-    if (fr < self->minfreq)
+    if (!(fr >= self->minfreq))
         fr = self->minfreq;
     else if (fr >= self->nyquist)
         fr = self->nyquist;
 
-    freqshift = detune * 0.5 + 1.;
-    detune = detune * 0.95 + 0.05;
+    if (!(detune >= (MYFLT)0.0))
+        detune = (MYFLT)0.0;
+    else if (detune > (MYFLT)1.0)
+        detune = (MYFLT)1.0;
 
-    if (detune < 0.05)
-        detune = 0.05;
-    else if (detune > 1.0)
-        detune = 1.0;
+    freqshift = detune * (MYFLT)0.5 + (MYFLT)1.0;
+    detune = detune * (MYFLT)0.95 + (MYFLT)0.05;
 
     sampdel = self->sr / (fr * freqshift);
     alpdetune = detune * self->alpsize;
@@ -1855,24 +1838,14 @@ AllpassWG_process_iai(AllpassWG *self)
         /* pick a new value in the delay line */
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
 
         /* all-pass filter */
         for (j = 0; j < 3; j++)
         {
             xind = self->alp_in_count[j] - (alpdetune * alp_chorus_factor[j]);
 
-            if (xind < 0)
-                xind += self->alpsize;
-
-            ind = (long)xind;
-            frac = xind - ind;
-            alpsampdel = self->alpbuffer[j][ind] + (self->alpbuffer[j][ind + 1] - self->alpbuffer[j][ind]) * frac;
+            alpsampdel = delay_read_interp(self->alpbuffer[j], self->alpsize, xind);
             alpsampdelin = val + ((val - alpsampdel) * alp_feedback);
             val = alpsampdelin * alp_feedback + alpsampdel;
             /* write current allpass value in the allpass delay line */
@@ -1909,21 +1882,20 @@ static void
 AllpassWG_process_aai(AllpassWG *self)
 {
     int i, j;
-    long ind;
-    MYFLT val, y, xind, sampdel, frac, fr, feed, freqshift, alpsampdel, alpsampdelin, alpdetune;
+    MYFLT val, y, xind, sampdel, fr, feed, freqshift, alpsampdel, alpsampdelin, alpdetune;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT *freq = Stream_getData((Stream *)self->freq_stream);
     MYFLT *fdb = Stream_getData((Stream *)self->feed_stream);
     MYFLT detune = PyFloat_AS_DOUBLE(self->detune);
 
-    freqshift = detune * 0.5 + 1.;
-    detune = detune * 0.95 + 0.05;
+    if (!(detune >= (MYFLT)0.0))
+        detune = (MYFLT)0.0;
+    else if (detune > (MYFLT)1.0)
+        detune = (MYFLT)1.0;
 
-    if (detune < 0.05)
-        detune = 0.05;
-    else if (detune > 1.0)
-        detune = 1.0;
+    freqshift = detune * (MYFLT)0.5 + (MYFLT)1.0;
+    detune = detune * (MYFLT)0.95 + (MYFLT)0.05;
 
     alpdetune = detune * self->alpsize;
 
@@ -1931,7 +1903,7 @@ AllpassWG_process_aai(AllpassWG *self)
     {
         fr = freq[i];
 
-        if (fr < self->minfreq)
+        if (!(fr >= self->minfreq))
             fr = self->minfreq;
         else if (fr >= self->nyquist)
             fr = self->nyquist;
@@ -1947,24 +1919,14 @@ AllpassWG_process_aai(AllpassWG *self)
         sampdel = self->sr / (fr * freqshift);
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
 
         /* all-pass filter */
         for (j = 0; j < 3; j++)
         {
             xind = self->alp_in_count[j] - (alpdetune * alp_chorus_factor[j]);
 
-            if (xind < 0)
-                xind += self->alpsize;
-
-            ind = (long)xind;
-            frac = xind - ind;
-            alpsampdel = self->alpbuffer[j][ind] + (self->alpbuffer[j][ind + 1] - self->alpbuffer[j][ind]) * frac;
+            alpsampdel = delay_read_interp(self->alpbuffer[j], self->alpsize, xind);
             alpsampdelin = val + ((val - alpsampdel) * alp_feedback);
             val = alpsampdelin * alp_feedback + alpsampdel;
             /* write current allpass value in the allpass delay line */
@@ -2001,8 +1963,7 @@ static void
 AllpassWG_process_iia(AllpassWG *self)
 {
     int i, j;
-    long ind;
-    MYFLT val, y, xind, sampdel, frac, detune, freqshift, alpsampdel, alpsampdelin, alpdetune;
+    MYFLT val, y, xind, sampdel, detune, freqshift, alpsampdel, alpsampdelin, alpdetune;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT fr = PyFloat_AS_DOUBLE(self->freq);
@@ -2010,7 +1971,7 @@ AllpassWG_process_iia(AllpassWG *self)
     MYFLT *det = Stream_getData((Stream *)self->detune_stream);
 
     /* Check boundaries */
-    if (fr < self->minfreq)
+    if (!(fr >= self->minfreq))
         fr = self->minfreq;
     else if (fr >= self->nyquist)
         fr = self->nyquist;
@@ -2025,24 +1986,19 @@ AllpassWG_process_iia(AllpassWG *self)
     for (i = 0; i < self->bufsize; i++)
     {
         detune = det[i];
-        freqshift = detune * 0.5 + 1.;
-        detune = detune * 0.95 + 0.05;
+        if (!(detune >= (MYFLT)0.0))
+            detune = (MYFLT)0.0;
+        else if (detune > (MYFLT)1.0)
+            detune = (MYFLT)1.0;
 
-        if (detune < 0.05)
-            detune = 0.05;
-        else if (detune > 1.0)
-            detune = 1.0;
+        freqshift = detune * (MYFLT)0.5 + (MYFLT)1.0;
+        detune = detune * (MYFLT)0.95 + (MYFLT)0.05;
 
         /* pick a new value in the delay line */
         sampdel = self->sr / (fr * freqshift);
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
 
         /* all-pass filter */
         alpdetune = detune * self->alpsize;
@@ -2051,12 +2007,7 @@ AllpassWG_process_iia(AllpassWG *self)
         {
             xind = self->alp_in_count[j] - (alpdetune * alp_chorus_factor[j]);
 
-            if (xind < 0)
-                xind += self->alpsize;
-
-            ind = (long)xind;
-            frac = xind - ind;
-            alpsampdel = self->alpbuffer[j][ind] + (self->alpbuffer[j][ind + 1] - self->alpbuffer[j][ind]) * frac;
+            alpsampdel = delay_read_interp(self->alpbuffer[j], self->alpsize, xind);
             alpsampdelin = val + ((val - alpsampdel) * alp_feedback);
             val = alpsampdelin * alp_feedback + alpsampdel;
             /* write current allpass value in the allpass delay line */
@@ -2093,8 +2044,7 @@ static void
 AllpassWG_process_aia(AllpassWG *self)
 {
     int i, j;
-    long ind;
-    MYFLT val, y, xind, sampdel, frac, fr, detune, freqshift, alpsampdel, alpsampdelin, alpdetune;
+    MYFLT val, y, xind, sampdel, fr, detune, freqshift, alpsampdel, alpsampdelin, alpdetune;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT *freq = Stream_getData((Stream *)self->freq_stream);
@@ -2112,30 +2062,25 @@ AllpassWG_process_aia(AllpassWG *self)
     {
         fr = freq[i];
 
-        if (fr < self->minfreq)
+        if (!(fr >= self->minfreq))
             fr = self->minfreq;
         else if (fr >= self->nyquist)
             fr = self->nyquist;
 
         detune = det[i];
-        freqshift = detune * 0.5 + 1.;
-        detune = detune * 0.95 + 0.05;
+        if (!(detune >= (MYFLT)0.0))
+            detune = (MYFLT)0.0;
+        else if (detune > (MYFLT)1.0)
+            detune = (MYFLT)1.0;
 
-        if (detune < 0.05)
-            detune = 0.05;
-        else if (detune > 1.0)
-            detune = 1.0;
+        freqshift = detune * (MYFLT)0.5 + (MYFLT)1.0;
+        detune = detune * (MYFLT)0.95 + (MYFLT)0.05;
 
         /* pick a new value in the delay line */
         sampdel = self->sr / (fr * freqshift);
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
 
         /* all-pass filter */
         alpdetune = detune * self->alpsize;
@@ -2144,12 +2089,7 @@ AllpassWG_process_aia(AllpassWG *self)
         {
             xind = self->alp_in_count[j] - (alpdetune * alp_chorus_factor[j]);
 
-            if (xind < 0)
-                xind += self->alpsize;
-
-            ind = (long)xind;
-            frac = xind - ind;
-            alpsampdel = self->alpbuffer[j][ind] + (self->alpbuffer[j][ind + 1] - self->alpbuffer[j][ind]) * frac;
+            alpsampdel = delay_read_interp(self->alpbuffer[j], self->alpsize, xind);
             alpsampdelin = val + ((val - alpsampdel) * alp_feedback);
             val = alpsampdelin * alp_feedback + alpsampdel;
             /* write current allpass value in the allpass delay line */
@@ -2186,8 +2126,7 @@ static void
 AllpassWG_process_iaa(AllpassWG *self)
 {
     int i, j;
-    long ind;
-    MYFLT val, y, xind, sampdel, frac, feed, detune, freqshift, alpsampdel, alpsampdelin, alpdetune;
+    MYFLT val, y, xind, sampdel, feed, detune, freqshift, alpsampdel, alpsampdelin, alpdetune;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT fr = PyFloat_AS_DOUBLE(self->freq);
@@ -2195,7 +2134,7 @@ AllpassWG_process_iaa(AllpassWG *self)
     MYFLT *det = Stream_getData((Stream *)self->detune_stream);
 
     /* Check boundaries */
-    if (fr < self->minfreq)
+    if (!(fr >= self->minfreq))
         fr = self->minfreq;
     else if (fr >= self->nyquist)
         fr = self->nyquist;
@@ -2210,24 +2149,19 @@ AllpassWG_process_iaa(AllpassWG *self)
             feed = 0;
 
         detune = det[i];
-        freqshift = detune * 0.5 + 1.;
-        detune = detune * 0.95 + 0.05;
+        if (!(detune >= (MYFLT)0.0))
+            detune = (MYFLT)0.0;
+        else if (detune > (MYFLT)1.0)
+            detune = (MYFLT)1.0;
 
-        if (detune < 0.05)
-            detune = 0.05;
-        else if (detune > 1.0)
-            detune = 1.0;
+        freqshift = detune * (MYFLT)0.5 + (MYFLT)1.0;
+        detune = detune * (MYFLT)0.95 + (MYFLT)0.05;
 
         /* pick a new value in the delay line */
         sampdel = self->sr / (fr * freqshift);
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
 
         /* all-pass filter */
         alpdetune = detune * self->alpsize;
@@ -2236,12 +2170,7 @@ AllpassWG_process_iaa(AllpassWG *self)
         {
             xind = self->alp_in_count[j] - (alpdetune * alp_chorus_factor[j]);
 
-            if (xind < 0)
-                xind += self->alpsize;
-
-            ind = (long)xind;
-            frac = xind - ind;
-            alpsampdel = self->alpbuffer[j][ind] + (self->alpbuffer[j][ind + 1] - self->alpbuffer[j][ind]) * frac;
+            alpsampdel = delay_read_interp(self->alpbuffer[j], self->alpsize, xind);
             alpsampdelin = val + ((val - alpsampdel) * alp_feedback);
             val = alpsampdelin * alp_feedback + alpsampdel;
             /* write current allpass value in the allpass delay line */
@@ -2278,8 +2207,7 @@ static void
 AllpassWG_process_aaa(AllpassWG *self)
 {
     int i, j;
-    long ind;
-    MYFLT val, y, xind, sampdel, frac, fr, feed, detune, freqshift, alpsampdel, alpsampdelin, alpdetune;
+    MYFLT val, y, xind, sampdel, fr, feed, detune, freqshift, alpsampdel, alpsampdelin, alpdetune;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT *freq = Stream_getData((Stream *)self->freq_stream);
@@ -2290,7 +2218,7 @@ AllpassWG_process_aaa(AllpassWG *self)
     {
         fr = freq[i];
 
-        if (fr < self->minfreq)
+        if (!(fr >= self->minfreq))
             fr = self->minfreq;
         else if (fr >= self->nyquist)
             fr = self->nyquist;
@@ -2303,24 +2231,19 @@ AllpassWG_process_aaa(AllpassWG *self)
             feed = 0;
 
         detune = det[i];
-        freqshift = detune * 0.5 + 1.;
-        detune = detune * 0.95 + 0.05;
+        if (!(detune >= (MYFLT)0.0))
+            detune = (MYFLT)0.0;
+        else if (detune > (MYFLT)1.0)
+            detune = (MYFLT)1.0;
 
-        if (detune < 0.05)
-            detune = 0.05;
-        else if (detune > 1.0)
-            detune = 1.0;
+        freqshift = detune * (MYFLT)0.5 + (MYFLT)1.0;
+        detune = detune * (MYFLT)0.95 + (MYFLT)0.05;
 
         /* pick a new value in the delay line */
         sampdel = self->sr / (fr * freqshift);
         xind = self->in_count - sampdel;
 
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
 
         /* all-pass filter */
         alpdetune = detune * self->alpsize;
@@ -2329,12 +2252,7 @@ AllpassWG_process_aaa(AllpassWG *self)
         {
             xind = self->alp_in_count[j] - (alpdetune * alp_chorus_factor[j]);
 
-            if (xind < 0)
-                xind += self->alpsize;
-
-            ind = (long)xind;
-            frac = xind - ind;
-            alpsampdel = self->alpbuffer[j][ind] + (self->alpbuffer[j][ind + 1] - self->alpbuffer[j][ind]) * frac;
+            alpsampdel = delay_read_interp(self->alpbuffer[j], self->alpsize, xind);
             alpsampdelin = val + ((val - alpsampdel) * alp_feedback);
             val = alpsampdelin * alp_feedback + alpsampdel;
             /* write current allpass value in the allpass delay line */
@@ -2978,15 +2896,15 @@ typedef struct
 static void
 SmoothDelay_process_ii(SmoothDelay *self)
 {
-    MYFLT val, xind, frac, sum;
+    MYFLT val, xind, sum;
     int i;
-    long ind, xsamps = 0;
+    long xsamps = 0;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT del = PyFloat_AS_DOUBLE(self->delay);
     MYFLT feed = PyFloat_AS_DOUBLE(self->feedback);
 
-    if (del < self->oneOverSr) del = self->oneOverSr;
+    if (!(del >= self->oneOverSr)) del = self->oneOverSr;
     else if (del > self->maxdelay) del = self->maxdelay;
 
     if (feed < 0) feed = 0.0;
@@ -3020,15 +2938,7 @@ SmoothDelay_process_ii(SmoothDelay *self)
 
         xind = self->in_count - self->sampdel1;
 
-        while (xind < 0)
-            xind += self->size;
-
-        if (xind == self->size)
-            xind = 0;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         sum = val * self->amp1;
         self->amp1 += self->inc1;
 
@@ -3037,15 +2947,7 @@ SmoothDelay_process_ii(SmoothDelay *self)
 
         xind = self->in_count - self->sampdel2;
 
-        while (xind < 0)
-            xind += self->size;
-
-        if (xind == self->size)
-            xind = 0;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         sum += val * self->amp2;
         self->amp2 += self->inc2;
 
@@ -3074,9 +2976,9 @@ SmoothDelay_process_ii(SmoothDelay *self)
 static void
 SmoothDelay_process_ai(SmoothDelay *self)
 {
-    MYFLT val, xind, frac, sum, del;
+    MYFLT val, xind, sum, del;
     int i;
-    long ind, xsamps = 0;
+    long xsamps = 0;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT *dl = Stream_getData((Stream *)self->delay_stream);
@@ -3091,7 +2993,7 @@ SmoothDelay_process_ai(SmoothDelay *self)
         {
             del = dl[i];
 
-            if (del < self->oneOverSr) del = self->oneOverSr;
+            if (!(del >= self->oneOverSr)) del = self->oneOverSr;
             else if (del > self->maxdelay) del = self->maxdelay;
 
             self->current = (self->current + 1) % 2;
@@ -3118,15 +3020,7 @@ SmoothDelay_process_ai(SmoothDelay *self)
 
         xind = self->in_count - self->sampdel1;
 
-        while (xind < 0)
-            xind += self->size;
-
-        if (xind == self->size)
-            xind = 0;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         sum = val * self->amp1;
         self->amp1 += self->inc1;
 
@@ -3135,15 +3029,7 @@ SmoothDelay_process_ai(SmoothDelay *self)
 
         xind = self->in_count - self->sampdel2;
 
-        while (xind < 0)
-            xind += self->size;
-
-        if (xind == self->size)
-            xind = 0;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         sum += val * self->amp2;
         self->amp2 += self->inc2;
 
@@ -3172,15 +3058,15 @@ SmoothDelay_process_ai(SmoothDelay *self)
 static void
 SmoothDelay_process_ia(SmoothDelay *self)
 {
-    MYFLT val, xind, frac, sum, feed;
+    MYFLT val, xind, sum, feed;
     int i;
-    long ind, xsamps = 0;
+    long xsamps = 0;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT del = PyFloat_AS_DOUBLE(self->delay);
     MYFLT *fd = Stream_getData((Stream *)self->feedback_stream);
 
-    if (del < self->oneOverSr) del = self->oneOverSr;
+    if (!(del >= self->oneOverSr)) del = self->oneOverSr;
     else if (del > self->maxdelay) del = self->maxdelay;
 
     for (i = 0; i < self->bufsize; i++)
@@ -3216,15 +3102,7 @@ SmoothDelay_process_ia(SmoothDelay *self)
 
         xind = self->in_count - self->sampdel1;
 
-        while (xind < 0)
-            xind += self->size;
-
-        if (xind == self->size)
-            xind = 0;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         sum = val * self->amp1;
         self->amp1 += self->inc1;
 
@@ -3233,15 +3111,7 @@ SmoothDelay_process_ia(SmoothDelay *self)
 
         xind = self->in_count - self->sampdel2;
 
-        while (xind < 0)
-            xind += self->size;
-
-        if (xind == self->size)
-            xind = 0;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         sum += val * self->amp2;
         self->amp2 += self->inc2;
 
@@ -3270,9 +3140,9 @@ SmoothDelay_process_ia(SmoothDelay *self)
 static void
 SmoothDelay_process_aa(SmoothDelay *self)
 {
-    MYFLT val, xind, frac, sum, del, feed;
+    MYFLT val, xind, sum, del, feed;
     int i;
-    long ind, xsamps = 0;
+    long xsamps = 0;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT *dl = Stream_getData((Stream *)self->delay_stream);
@@ -3289,7 +3159,7 @@ SmoothDelay_process_aa(SmoothDelay *self)
         {
             del = dl[i];
 
-            if (del < self->oneOverSr) del = self->oneOverSr;
+            if (!(del >= self->oneOverSr)) del = self->oneOverSr;
             else if (del > self->maxdelay) del = self->maxdelay;
 
             self->current = (self->current + 1) % 2;
@@ -3316,15 +3186,7 @@ SmoothDelay_process_aa(SmoothDelay *self)
 
         xind = self->in_count - self->sampdel1;
 
-        while (xind < 0)
-            xind += self->size;
-
-        if (xind == self->size)
-            xind = 0;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         sum = val * self->amp1;
         self->amp1 += self->inc1;
 
@@ -3333,15 +3195,7 @@ SmoothDelay_process_aa(SmoothDelay *self)
 
         xind = self->in_count - self->sampdel2;
 
-        while (xind < 0)
-            xind += self->size;
-
-        if (xind == self->size)
-            xind = 0;
-
-        ind = (long)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = delay_read_interp(self->buffer, self->size, xind);
         sum += val * self->amp2;
         self->amp2 += self->inc2;
 
