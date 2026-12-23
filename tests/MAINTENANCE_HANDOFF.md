@@ -7,8 +7,8 @@ Concise cross-agent status tracker for **Codex**, **Antigravity**, and the repos
 - **`kaseypocius/pyo` `master`**: `658c074` (includes upstream `8d34db9` Harmonizer envelope endpoint fix and `fbd1d57` array bounds fixes).
 - **Open Codex PR**:
   - PR #1 (`fix/harmonizer-envelope`) — Adds `.github/workflows/harmonizer.yml`, `tests/audio/README.md`, and `tests/audio/test_harmonizer.py`. Do not modify or merge without authorization.
-- **Antigravity branches ready for review (local, not yet pushed)**:
-  1. `antigravity/harmonizer-buffer-bounds` (`dc47e1f`) — Fixes two remaining out-of-bounds read bugs in `src/objects/harmonizermodule.c` (plus uninitialized `wintmp` in `Harmonizer_new`) and adds `tests/pytests/test_harmonizer_bounds.py` (separate file from PR #1 to avoid merge conflicts):
+- **Antigravity Draft PRs open for review**:
+  1. [PR #2](https://github.com/kaseypocius/pyo/pull/2) — `antigravity/harmonizer-buffer-bounds` (`dc47e1f`): Fixes two remaining out-of-bounds read bugs in `src/objects/harmonizermodule.c` (plus uninitialized `wintmp` in `Harmonizer_new`) and adds `tests/pytests/test_harmonizer_bounds.py` (separate file from PR #1 to avoid merge conflicts):
      - Float32 circular delay-line heap buffer over-read (`self->buffer[sr + 1]` at `winsize=0.15, transpo=0` for `48/96/192 kHz`, confirmed via AddressSanitizer `heap-buffer-overflow`).
      - Multi-wrap phase out-of-bounds `ENVELOPE` read when `|inc| >= 1.0` (e.g. `transpo=60, winsize=0.0005`, confirmed via UBSan `index -1783 out of bounds for type 'float [8193]'`).
   2. `antigravity/maintenance-handoff` — This handoff document.
