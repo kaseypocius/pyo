@@ -22,6 +22,7 @@ Concise cross-agent status tracker for **Codex**, **Antigravity**, and the repos
   - Cecilia5 integration (`kaseypocius/cecilia5@85f5a71`): `check_pitch_window_stability.py` passed **12/12** renders; focused DSP/OSC/offline suites passed **151/151**; Xvfb GUI suites passed **75/75** (2 platform skips).
 - **Patched (`antigravity/harmonizer-buffer-bounds`, `dc47e1f`)**:
   - 32-bit ASan+UBSan (`-fsanitize=address,bounds,undefined`, `halt_on_error=1`): **12/12** passed (`test_harmonizer_bounds.py` + PR #1 `test_harmonizer.py`) and **123/123** passed across `test_harmonizer_bounds.py`, `test_baseObjects.py`, and `test_functions.py`.
+  - 32-bit `pyo` and 64-bit `pyo64` UBSan (`-fsanitize=bounds,undefined`, `halt_on_error=1`): **12/12** passed in both precisions (`4.53s` / `4.17s`).
   - Bit-exact DSP check vs `658c074` (`-7` semitones, 48 kHz, `winsize=0.1`, 0.5 s): **`max_abs_diff = 0.0`**.
 
 ## Remaining Work (Requires macOS / Apple Silicon / Hardware)
