@@ -29,7 +29,7 @@ typedef struct
 {
     pyo_audio_HEAD
     int modebuffer[2];
-    int seed;
+    unsigned int seed;
     int type;
 } Noise;
 
@@ -51,8 +51,8 @@ Noise_generate_cheap(Noise *self)
 
     for (i = 0; i < self->bufsize; i++)
     {
-        self->seed = (self->seed * 15625 + 1) & 0xFFFF;
-        self->data[i] = (self->seed - 0x8000) * 3.0517578125e-05;
+        self->seed = (self->seed * 15625U + 1U) & 0xFFFFU;
+        self->data[i] = ((int)self->seed - 0x8000) * 3.0517578125e-05;
     }
 }
 
