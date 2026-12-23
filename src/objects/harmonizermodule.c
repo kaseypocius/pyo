@@ -48,10 +48,42 @@ typedef struct
     int modebuffer[4];
 } Harmonizer;
 
+static inline MYFLT
+Harmonizer_wrap_phase(MYFLT pos)
+{
+    if (!(pos >= 0.0 && pos < 1.0))
+    {
+        pos = pos - MYFLOOR(pos);
+        if (!(pos >= 0.0 && pos < 1.0))
+            pos = 0.0;
+    }
+    return pos;
+}
+
+static inline MYFLT
+Harmonizer_read_delay(const Harmonizer *self, MYFLT pos)
+{
+    MYFLT del = pos * self->winsize;
+    MYFLT xind = self->in_count - (del * self->sr);
+    int ipart;
+    MYFLT fpart;
+
+    if (xind < 0.0)
+        xind += self->sr;
+    if (xind >= self->sr)
+        xind -= self->sr;
+    if (!(xind >= 0.0 && xind < self->sr))
+        xind = 0.0;
+
+    ipart = (int)xind;
+    fpart = xind - ipart;
+    return self->buffer[ipart] + (self->buffer[ipart + 1] - self->buffer[ipart]) * fpart;
+}
+
 static void
 Harmonizer_transform_ii(Harmonizer *self)
 {
-    MYFLT val, amp, inc, ratio, rate, del, xind, pos, envpos, fpart;
+    MYFLT val, amp, inc, ratio, rate, pos, envpos, fpart;
     int i, ipart;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
@@ -70,53 +102,24 @@ Harmonizer_transform_ii(Harmonizer *self)
     for (i = 0; i < self->bufsize; i++)
     {
         /* first overlap */
-        pos = self->pointerPos;
-        if (pos >= 1.0)
-            pos -= 1.0;
+        pos = Harmonizer_wrap_phase(self->pointerPos);
         envpos = pos * 8192.0;
         ipart = (int)envpos;
         fpart = envpos - ipart;
         amp = ENVELOPE[ipart] + (ENVELOPE[ipart + 1] - ENVELOPE[ipart]) * fpart;
-
-        del = pos * self->winsize;
-        xind = self->in_count - (del * self->sr);
-
-        if (xind < 0)
-            xind += self->sr;
-
-        ipart = (int)xind;
-        fpart = xind - ipart;
-        val = self->buffer[ipart] + (self->buffer[ipart + 1] - self->buffer[ipart]) * fpart;
+        val = Harmonizer_read_delay(self, pos);
         self->data[i] = val * amp;
 
         /* second overlap */
-        pos = self->pointerPos + 0.5;
-
-        if (pos >= 1)
-            pos -= 1.0;
-
+        pos = Harmonizer_wrap_phase(self->pointerPos + 0.5);
         envpos = pos * 8192.0;
         ipart = (int)envpos;
         fpart = envpos - ipart;
         amp = ENVELOPE[ipart] + (ENVELOPE[ipart + 1] - ENVELOPE[ipart]) * fpart;
-
-        del = pos * self->winsize;
-        xind = self->in_count - (del * self->sr);
-
-        if (xind < 0)
-            xind += self->sr;
-
-        ipart = (int)xind;
-        fpart = xind - ipart;
-        val = self->buffer[ipart] + (self->buffer[ipart + 1] - self->buffer[ipart]) * fpart;
+        val = Harmonizer_read_delay(self, pos);
         self->data[i] += (val * amp);
 
-        self->pointerPos += inc;
-
-        if (self->pointerPos < 0.0)
-            self->pointerPos += 1.0;
-        else if (self->pointerPos >= 1.0)
-            self->pointerPos -= 1.0;
+        self->pointerPos = Harmonizer_wrap_phase(self->pointerPos + inc);
 
         self->y1 = self->data[i] - self->x1 + 0.995 * self->y1;
         self->x1 = self->data[i];
@@ -136,7 +139,7 @@ Harmonizer_transform_ii(Harmonizer *self)
 static void
 Harmonizer_transform_ai(Harmonizer *self)
 {
-    MYFLT val, amp, inc, ratio, rate, del, xind, pos, envpos, fpart;
+    MYFLT val, amp, inc, ratio, rate, pos, envpos, fpart;
     int i, ipart;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
@@ -155,56 +158,27 @@ Harmonizer_transform_ai(Harmonizer *self)
     {
         ratio = MYPOW(2.0, trans[i] / 12.0);
         rate = (ratio - 1.0) * oneOnWinsize;
-        inc = -rate * oneOnSr;;
+        inc = -rate * oneOnSr;
 
         /* first overlap */
-        pos = self->pointerPos;
-        if (pos >= 1.0)
-            pos -= 1.0;
+        pos = Harmonizer_wrap_phase(self->pointerPos);
         envpos = pos * 8192.0;
         ipart = (int)envpos;
         fpart = envpos - ipart;
         amp = ENVELOPE[ipart] + (ENVELOPE[ipart + 1] - ENVELOPE[ipart]) * fpart;
-
-        del = pos * self->winsize;
-        xind = self->in_count - (del * self->sr);
-
-        if (xind < 0)
-            xind += self->sr;
-
-        ipart = (int)xind;
-        fpart = xind - ipart;
-        val = self->buffer[ipart] + (self->buffer[ipart + 1] - self->buffer[ipart]) * fpart;
+        val = Harmonizer_read_delay(self, pos);
         self->data[i] = val * amp;
 
         /* second overlap */
-        pos = self->pointerPos + 0.5;
-
-        if (pos >= 1)
-            pos -= 1.0;
-
+        pos = Harmonizer_wrap_phase(self->pointerPos + 0.5);
         envpos = pos * 8192.0;
         ipart = (int)envpos;
         fpart = envpos - ipart;
         amp = ENVELOPE[ipart] + (ENVELOPE[ipart + 1] - ENVELOPE[ipart]) * fpart;
-
-        del = pos * self->winsize;
-        xind = self->in_count - (del * self->sr);
-
-        if (xind < 0)
-            xind += self->sr;
-
-        ipart = (int)xind;
-        fpart = xind - ipart;
-        val = self->buffer[ipart] + (self->buffer[ipart + 1] - self->buffer[ipart]) * fpart;
+        val = Harmonizer_read_delay(self, pos);
         self->data[i] += (val * amp);
 
-        self->pointerPos += inc;
-
-        if (self->pointerPos < 0)
-            self->pointerPos += 1.0;
-        else if (self->pointerPos >= 1)
-            self->pointerPos -= 1.0;
+        self->pointerPos = Harmonizer_wrap_phase(self->pointerPos + inc);
 
         self->y1 = self->data[i] - self->x1 + 0.995 * self->y1;
         self->x1 = self->data[i];
@@ -224,7 +198,7 @@ Harmonizer_transform_ai(Harmonizer *self)
 static void
 Harmonizer_transform_ia(Harmonizer *self)
 {
-    MYFLT val, amp, inc, ratio, rate, del, xind, pos, envpos, fpart, feedback;
+    MYFLT val, amp, inc, ratio, rate, pos, envpos, fpart, feedback;
     int i, ipart;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
@@ -245,53 +219,24 @@ Harmonizer_transform_ia(Harmonizer *self)
             feedback = feed[i];
 
         /* first overlap */
-        pos = self->pointerPos;
-        if (pos >= 1.0)
-            pos -= 1.0;
+        pos = Harmonizer_wrap_phase(self->pointerPos);
         envpos = pos * 8192.0;
         ipart = (int)envpos;
         fpart = envpos - ipart;
         amp = ENVELOPE[ipart] + (ENVELOPE[ipart + 1] - ENVELOPE[ipart]) * fpart;
-
-        del = pos * self->winsize;
-        xind = self->in_count - (del * self->sr);
-
-        if (xind < 0)
-            xind += self->sr;
-
-        ipart = (int)xind;
-        fpart = xind - ipart;
-        val = self->buffer[ipart] + (self->buffer[ipart + 1] - self->buffer[ipart]) * fpart;
+        val = Harmonizer_read_delay(self, pos);
         self->data[i] = val * amp;
 
         /* second overlap */
-        pos = self->pointerPos + 0.5;
-
-        if (pos >= 1)
-            pos -= 1.0;
-
+        pos = Harmonizer_wrap_phase(self->pointerPos + 0.5);
         envpos = pos * 8192.0;
         ipart = (int)envpos;
         fpart = envpos - ipart;
         amp = ENVELOPE[ipart] + (ENVELOPE[ipart + 1] - ENVELOPE[ipart]) * fpart;
-
-        del = pos * self->winsize;
-        xind = self->in_count - (del * self->sr);
-
-        if (xind < 0)
-            xind += self->sr;
-
-        ipart = (int)xind;
-        fpart = xind - ipart;
-        val = self->buffer[ipart] + (self->buffer[ipart + 1] - self->buffer[ipart]) * fpart;
+        val = Harmonizer_read_delay(self, pos);
         self->data[i] += (val * amp);
 
-        self->pointerPos += inc;
-
-        if (self->pointerPos < 0)
-            self->pointerPos += 1.0;
-        else if (self->pointerPos >= 1)
-            self->pointerPos -= 1.0;
+        self->pointerPos = Harmonizer_wrap_phase(self->pointerPos + inc);
 
         self->y1 = self->data[i] - self->x1 + 0.995 * self->y1;
         self->x1 = self->data[i];
@@ -311,7 +256,7 @@ Harmonizer_transform_ia(Harmonizer *self)
 static void
 Harmonizer_transform_aa(Harmonizer *self)
 {
-    MYFLT val, amp, inc, ratio, rate, del, xind, pos, envpos, fpart, feedback;
+    MYFLT val, amp, inc, ratio, rate, pos, envpos, fpart, feedback;
     int i, ipart;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
@@ -325,7 +270,7 @@ Harmonizer_transform_aa(Harmonizer *self)
     {
         ratio = MYPOW(2.0, trans[i] / 12.0);
         rate = (ratio - 1.0) * oneOnWinsize;
-        inc = -rate * oneOnSr;;
+        inc = -rate * oneOnSr;
 
         if (feed[i] < 0.0)
             feedback = 0.0;
@@ -335,53 +280,24 @@ Harmonizer_transform_aa(Harmonizer *self)
             feedback = feed[i];
 
         /* first overlap */
-        pos = self->pointerPos;
-        if (pos >= 1.0)
-            pos -= 1.0;
+        pos = Harmonizer_wrap_phase(self->pointerPos);
         envpos = pos * 8192.0;
         ipart = (int)envpos;
         fpart = envpos - ipart;
         amp = ENVELOPE[ipart] + (ENVELOPE[ipart + 1] - ENVELOPE[ipart]) * fpart;
-
-        del = pos * self->winsize;
-        xind = self->in_count - (del * self->sr);
-
-        if (xind < 0)
-            xind += self->sr;
-
-        ipart = (int)xind;
-        fpart = xind - ipart;
-        val = self->buffer[ipart] + (self->buffer[ipart + 1] - self->buffer[ipart]) * fpart;
+        val = Harmonizer_read_delay(self, pos);
         self->data[i] = val * amp;
 
         /* second overlap */
-        pos = self->pointerPos + 0.5;
-
-        if (pos >= 1)
-            pos -= 1.0;
-
+        pos = Harmonizer_wrap_phase(self->pointerPos + 0.5);
         envpos = pos * 8192.0;
         ipart = (int)envpos;
         fpart = envpos - ipart;
         amp = ENVELOPE[ipart] + (ENVELOPE[ipart + 1] - ENVELOPE[ipart]) * fpart;
-
-        del = pos * self->winsize;
-        xind = self->in_count - (del * self->sr);
-
-        if (xind < 0)
-            xind += self->sr;
-
-        ipart = (int)xind;
-        fpart = xind - ipart;
-        val = self->buffer[ipart] + (self->buffer[ipart + 1] - self->buffer[ipart]) * fpart;
+        val = Harmonizer_read_delay(self, pos);
         self->data[i] += (val * amp);
 
-        self->pointerPos += inc;
-
-        if (self->pointerPos < 0)
-            self->pointerPos += 1.0;
-        else if (self->pointerPos >= 1)
-            self->pointerPos -= 1.0;
+        self->pointerPos = Harmonizer_wrap_phase(self->pointerPos + inc);
 
         self->y1 = self->data[i] - self->x1 + 0.995 * self->y1;
         self->x1 = self->data[i];
@@ -515,7 +431,7 @@ static PyObject *
 Harmonizer_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
 {
     int i;
-    MYFLT wintmp;
+    MYFLT wintmp = 0.1;
     PyObject *inputtmp, *input_streamtmp, *transpotmp = NULL, *feedbacktmp = NULL, *multmp = NULL, *addtmp = NULL;
     Harmonizer *self;
     self = (Harmonizer *)type->tp_alloc(type, 0);
