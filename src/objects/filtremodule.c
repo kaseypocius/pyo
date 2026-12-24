@@ -3403,17 +3403,47 @@ typedef struct
     MYFLT *buffer; // samples memory
 } Allpass;
 
+static inline MYFLT
+allpass_read_interp(const MYFLT *buf, long size, MYFLT xind)
+{
+    long ind;
+    MYFLT frac;
+
+    if (size <= 0 || !isfinite(xind))
+        return (MYFLT)0.0;
+
+    if (xind < (MYFLT)0.0 || xind >= (MYFLT)size)
+    {
+        xind -= MYFLOOR(xind / (MYFLT)size) * (MYFLT)size;
+        if (xind < (MYFLT)0.0 || xind >= (MYFLT)size)
+            xind = (MYFLT)0.0;
+    }
+
+    ind = (long)xind;
+    if (ind < 0 || ind >= size)
+    {
+        ind = 0;
+        frac = (MYFLT)0.0;
+    }
+    else
+    {
+        frac = xind - (MYFLT)ind;
+    }
+
+    return buf[ind] + (buf[ind + 1] - buf[ind]) * frac;
+}
+
 static void
 Allpass_process_ii(Allpass *self)
 {
-    MYFLT val, xind, frac, omsqrf;
-    int i, ind;
+    MYFLT val, xind, omsqrf;
+    int i;
 
     MYFLT del = PyFloat_AS_DOUBLE(self->delay);
     MYFLT feed = PyFloat_AS_DOUBLE(self->feedback);
 
-    if (del < 0.)
-        del = 0.;
+    if (!(del >= (MYFLT)0.0))
+        del = (MYFLT)0.0;
     else if (del > self->maxDelay)
         del = self->maxDelay;
 
@@ -3431,13 +3461,7 @@ Allpass_process_ii(Allpass *self)
     for (i = 0; i < self->bufsize; i++)
     {
         xind = self->in_count - sampdel;
-
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (int)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = allpass_read_interp(self->buffer, self->size, xind);
         self->data[i] = val * omsqrf + in[i] * -feed;
 
         self->buffer[self->in_count] = in[i] + (val * feed);
@@ -3455,8 +3479,8 @@ Allpass_process_ii(Allpass *self)
 static void
 Allpass_process_ai(Allpass *self)
 {
-    MYFLT val, xind, frac, sampdel, del, omsqrf;
-    int i, ind;
+    MYFLT val, xind, sampdel, del, omsqrf;
+    int i;
 
     MYFLT *delobj = Stream_getData((Stream *)self->delay_stream);
     MYFLT feed = PyFloat_AS_DOUBLE(self->feedback);
@@ -3474,20 +3498,14 @@ Allpass_process_ai(Allpass *self)
     {
         del = delobj[i];
 
-        if (del < 0.)
-            del = 0.;
+        if (!(del >= (MYFLT)0.0))
+            del = (MYFLT)0.0;
         else if (del > self->maxDelay)
             del = self->maxDelay;
 
         sampdel = del * self->sr;
         xind = self->in_count - sampdel;
-
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (int)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = allpass_read_interp(self->buffer, self->size, xind);
         self->data[i] = val * omsqrf + in[i] * -feed;
 
         self->buffer[self->in_count] = in[i]  + (val * feed);
@@ -3505,14 +3523,14 @@ Allpass_process_ai(Allpass *self)
 static void
 Allpass_process_ia(Allpass *self)
 {
-    MYFLT val, xind, frac, feed;
-    int i, ind;
+    MYFLT val, xind, feed;
+    int i;
 
     MYFLT del = PyFloat_AS_DOUBLE(self->delay);
     MYFLT *fdb = Stream_getData((Stream *)self->feedback_stream);
 
-    if (del < 0.)
-        del = 0.;
+    if (!(del >= (MYFLT)0.0))
+        del = (MYFLT)0.0;
     else if (del > self->maxDelay)
         del = self->maxDelay;
 
@@ -3530,13 +3548,7 @@ Allpass_process_ia(Allpass *self)
             feed = 1;
 
         xind = self->in_count - sampdel;
-
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (int)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = allpass_read_interp(self->buffer, self->size, xind);
         self->data[i] = val * (1.0 - (feed * feed)) + in[i] * -feed;
 
         self->buffer[self->in_count] = in[i] + (val * feed);
@@ -3546,7 +3558,7 @@ Allpass_process_ia(Allpass *self)
 
         self->in_count++;
 
-        if (self->in_count == self->size)
+        if (self->in_count >= self->size)
             self->in_count = 0;
     }
 }
@@ -3554,8 +3566,8 @@ Allpass_process_ia(Allpass *self)
 static void
 Allpass_process_aa(Allpass *self)
 {
-    MYFLT val, xind, frac, sampdel, feed, del;
-    int i, ind;
+    MYFLT val, xind, sampdel, feed, del;
+    int i;
 
     MYFLT *delobj = Stream_getData((Stream *)self->delay_stream);
     MYFLT *fdb = Stream_getData((Stream *)self->feedback_stream);
@@ -3572,20 +3584,14 @@ Allpass_process_aa(Allpass *self)
         else if (feed > 1)
             feed = 1;
 
-        if (del < 0.)
-            del = 0.;
+        if (!(del >= (MYFLT)0.0))
+            del = (MYFLT)0.0;
         else if (del > self->maxDelay)
             del = self->maxDelay;
 
         sampdel = del * self->sr;
         xind = self->in_count - sampdel;
-
-        if (xind < 0)
-            xind += self->size;
-
-        ind = (int)xind;
-        frac = xind - ind;
-        val = self->buffer[ind] + (self->buffer[ind + 1] - self->buffer[ind]) * frac;
+        val = allpass_read_interp(self->buffer, self->size, xind);
         self->data[i] = val * (1.0 - (feed * feed)) + in[i] * -feed;
 
         self->buffer[self->in_count] = in[i] + (val * feed);
@@ -3595,7 +3601,7 @@ Allpass_process_aa(Allpass *self)
 
         self->in_count++;
 
-        if (self->in_count == self->size)
+        if (self->in_count >= self->size)
             self->in_count = 0;
     }
 }
