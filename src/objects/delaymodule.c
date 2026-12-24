@@ -941,7 +941,7 @@ Waveguide_process_ii(Waveguide *self)
     else if (fr >= self->nyquist)
         fr = self->nyquist;
 
-    if (dur <= 0)
+    if (!(dur > (MYFLT)0.0) || !isfinite(dur))
         dur = 0.1;
 
 
@@ -974,7 +974,12 @@ Waveguide_process_ii(Waveguide *self)
     }
 
     /* pick a new value in th delay line */
-    isamp = (int)sampdel;
+    if (!isfinite(sampdel) || sampdel < (MYFLT)0.0)
+        isamp = 0;
+    else if (sampdel >= (MYFLT)self->size)
+        isamp = self->size - 1;
+    else
+        isamp = (int)sampdel;
 
     for (i = 0; i < self->bufsize; i++)
     {
@@ -982,6 +987,8 @@ Waveguide_process_ii(Waveguide *self)
 
         if (ind < 0)
             ind += self->size;
+        if (ind < 0 || ind >= self->size)
+            ind = 0;
 
         val = self->buffer[ind];
 
@@ -1029,7 +1036,7 @@ Waveguide_process_ai(Waveguide *self)
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
 
     /* Check dur boundary */
-    if (dur <= 0)
+    if (!(dur > (MYFLT)0.0) || !isfinite(dur))
         dur = 0.1;
 
     for (i = 0; i < self->bufsize; i++)
@@ -1037,7 +1044,7 @@ Waveguide_process_ai(Waveguide *self)
         freq = fr[i];
 
         /* Check frequency boundary */
-        if (freq < self->minfreq)
+        if (!(freq >= self->minfreq))
             freq = self->minfreq;
         else if (freq >= self->nyquist)
             freq = self->nyquist;
@@ -1071,12 +1078,19 @@ Waveguide_process_ai(Waveguide *self)
         }
 
         /* pick a new value in th delay line */
-        isamp = (int)sampdel;
+        if (!isfinite(sampdel) || sampdel < (MYFLT)0.0)
+            isamp = 0;
+        else if (sampdel >= (MYFLT)self->size)
+            isamp = self->size - 1;
+        else
+            isamp = (int)sampdel;
 
         ind = self->in_count - isamp;
 
         if (ind < 0)
             ind += self->size;
+        if (ind < 0 || ind >= self->size)
+            ind = 0;
 
         val = self->buffer[ind];
 
@@ -1148,14 +1162,19 @@ Waveguide_process_ia(Waveguide *self)
     }
 
     /* pick a new value in th delay line */
-    isamp = (int)sampdel;
+    if (!isfinite(sampdel) || sampdel < (MYFLT)0.0)
+        isamp = 0;
+    else if (sampdel >= (MYFLT)self->size)
+        isamp = self->size - 1;
+    else
+        isamp = (int)sampdel;
 
     for (i = 0; i < self->bufsize; i++)
     {
         feed = self->lastFeed;
         dur = du[i];
 
-        if (dur <= 0)
+        if (!(dur > (MYFLT)0.0) || !isfinite(dur))
             dur = 0.1;
 
         if (dur != self->lastDur)
@@ -1169,6 +1188,8 @@ Waveguide_process_ia(Waveguide *self)
 
         if (ind < 0)
             ind += self->size;
+        if (ind < 0 || ind >= self->size)
+            ind = 0;
 
         val = self->buffer[ind];
 
@@ -1222,12 +1243,12 @@ Waveguide_process_aa(Waveguide *self)
         dur = du[i];
 
         /* Check boundaries */
-        if (freq < self->minfreq)
+        if (!(freq >= self->minfreq))
             freq = self->minfreq;
         else if (freq >= self->nyquist)
             freq = self->nyquist;
 
-        if (dur <= 0)
+        if (!(dur > (MYFLT)0.0) || !isfinite(dur))
             dur = 0.1;
 
         sampdel = self->lastSampDel;
@@ -1259,12 +1280,19 @@ Waveguide_process_aa(Waveguide *self)
         }
 
         /* pick a new value in th delay line */
-        isamp = (int)sampdel;
+        if (!isfinite(sampdel) || sampdel < (MYFLT)0.0)
+            isamp = 0;
+        else if (sampdel >= (MYFLT)self->size)
+            isamp = self->size - 1;
+        else
+            isamp = (int)sampdel;
 
         ind = self->in_count - isamp;
 
         if (ind < 0)
             ind += self->size;
+        if (ind < 0 || ind >= self->size)
+            ind = 0;
 
         val = self->buffer[ind];
 

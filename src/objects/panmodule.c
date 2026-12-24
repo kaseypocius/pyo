@@ -1227,8 +1227,8 @@ Switcher_clip_voice(Switcher *self, MYFLT v)
 {
     int chnls = self->chnls - 1;
 
-    if (v < 0.0)
-        return 0.0;
+    if (chnls < 0 || !(v >= (MYFLT)0.0))
+        return (MYFLT)0.0;
     else if (v > chnls)
         return chnls;
     else
@@ -1243,10 +1243,22 @@ Switcher_splitter_i(Switcher *self)
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT voice = Switcher_clip_voice(self, PyFloat_AS_DOUBLE(self->voice));
 
+    if (self->chnls <= 0)
+        return;
+
     for (i = 0; i < self->bufsize; i++)
     {
         self->buffer_streams[i + self->k1] = 0.0;
         self->buffer_streams[i + self->k2] = 0.0;
+    }
+
+    if (self->chnls == 1)
+    {
+        self->k1 = 0;
+        self->k2 = 0;
+        for (i = 0; i < self->bufsize; i++)
+            self->buffer_streams[i] = in[i];
+        return;
     }
 
     j1 = (int)voice;
@@ -1254,8 +1266,8 @@ Switcher_splitter_i(Switcher *self)
 
     if (j1 >= (self->chnls - 1))
     {
-        j1--;
-        j--;
+        j1 = self->chnls - 2;
+        j = self->chnls - 1;
     }
 
     self->k1 = j1 * self->bufsize;
@@ -1281,11 +1293,23 @@ Switcher_splitter_a(Switcher *self)
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT *avoice = Stream_getData((Stream *)self->voice_stream);
 
+    if (self->chnls <= 0)
+        return;
+
     len = self->chnls * self->bufsize;
 
     for (i = 0; i < len; i++)
     {
         self->buffer_streams[i] = 0.0;
+    }
+
+    if (self->chnls == 1)
+    {
+        self->k1 = 0;
+        self->k2 = 0;
+        for (i = 0; i < self->bufsize; i++)
+            self->buffer_streams[i] = in[i];
+        return;
     }
 
     for (i = 0; i < self->bufsize; i++)
@@ -1298,8 +1322,8 @@ Switcher_splitter_a(Switcher *self)
 
         if (j1 >= (self->chnls - 1))
         {
-            j1--;
-            j--;
+            j1 = self->chnls - 2;
+            j = self->chnls - 1;
         }
 
         self->k1 = j1 * self->bufsize;
@@ -2619,8 +2643,8 @@ Selector_clip_voice(Selector *self, MYFLT v)
 {
     int chSize = self->chSize - 1;
 
-    if (v < 0.0)
-        return 0.0;
+    if (chSize < 0 || !(v >= (MYFLT)0.0))
+        return (MYFLT)0.0;
     else if (v > chSize)
         return chSize;
     else
@@ -2634,13 +2658,30 @@ Selector_generate_i(Selector *self)
     MYFLT  voice1, voice2;
     MYFLT voice = Selector_clip_voice(self, PyFloat_AS_DOUBLE(self->voice));
 
+    if (self->chSize <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
+    if (self->chSize == 1)
+    {
+        PyObject *streamobj1 = PYO_CALL_METHOD_RET((PyObject *)PyList_GET_ITEM(self->inputs, 0), "_getStream", NULL);
+        MYFLT *st1 = Stream_getData((Stream *)streamobj1);
+        Py_DECREF(streamobj1);
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = st1[i];
+        return;
+    }
+
     j1 = (int)voice;
     j = j1 + 1;
 
     if (j1 >= (self->chSize - 1))
     {
-        j1--;
-        j--;
+        j1 = self->chSize - 2;
+        j = self->chSize - 1;
     }
 
     PyObject *streamobj1 = PYO_CALL_METHOD_RET((PyObject *)PyList_GET_ITEM(self->inputs, j1), "_getStream", NULL);
@@ -2666,13 +2707,30 @@ Selector_generate_lin_i(Selector *self)
     int j1, j, i;
     MYFLT voice = Selector_clip_voice(self, PyFloat_AS_DOUBLE(self->voice));
 
+    if (self->chSize <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
+    if (self->chSize == 1)
+    {
+        PyObject *streamobj1 = PYO_CALL_METHOD_RET((PyObject *)PyList_GET_ITEM(self->inputs, 0), "_getStream", NULL);
+        MYFLT *st1 = Stream_getData((Stream *)streamobj1);
+        Py_DECREF(streamobj1);
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = st1[i];
+        return;
+    }
+
     j1 = (int)voice;
     j = j1 + 1;
 
     if (j1 >= (self->chSize - 1))
     {
-        j1--;
-        j--;
+        j1 = self->chSize - 2;
+        j = self->chSize - 1;
     }
 
     PyObject *streamobj1 = PYO_CALL_METHOD_RET((PyObject *)PyList_GET_ITEM(self->inputs, j1), "_getStream", NULL);
@@ -2698,6 +2756,23 @@ Selector_generate_a(Selector *self)
     MYFLT *st1, *st2;
     MYFLT *vc = Stream_getData((Stream *)self->voice_stream);
 
+    if (self->chSize <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
+    if (self->chSize == 1)
+    {
+        PyObject *streamobj1 = PYO_CALL_METHOD_RET((PyObject *)PyList_GET_ITEM(self->inputs, 0), "_getStream", NULL);
+        st1 = Stream_getData((Stream *)streamobj1);
+        Py_DECREF(streamobj1);
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = st1[i];
+        return;
+    }
+
     old_j1 = 0;
     old_j = 1;
     PyObject *streamobj1 = PYO_CALL_METHOD_RET((PyObject *)PyList_GET_ITEM(self->inputs, old_j1), "_getStream", NULL);
@@ -2716,8 +2791,8 @@ Selector_generate_a(Selector *self)
 
         if (j1 >= (self->chSize - 1))
         {
-            j1--;
-            j--;
+            j1 = self->chSize - 2;
+            j = self->chSize - 1;
         }
 
         if (j1 != old_j1)
@@ -2750,6 +2825,23 @@ Selector_generate_lin_a(Selector *self)
     MYFLT *st1, *st2;
     MYFLT *vc = Stream_getData((Stream *)self->voice_stream);
 
+    if (self->chSize <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
+    if (self->chSize == 1)
+    {
+        PyObject *streamobj1 = PYO_CALL_METHOD_RET((PyObject *)PyList_GET_ITEM(self->inputs, 0), "_getStream", NULL);
+        st1 = Stream_getData((Stream *)streamobj1);
+        Py_DECREF(streamobj1);
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = st1[i];
+        return;
+    }
+
     old_j1 = 0;
     old_j = 1;
     PyObject *streamobj1 = PYO_CALL_METHOD_RET((PyObject *)PyList_GET_ITEM(self->inputs, old_j1), "_getStream", NULL);
@@ -2768,8 +2860,8 @@ Selector_generate_lin_a(Selector *self)
 
         if (j1 >= (self->chSize - 1))
         {
-            j1--;
-            j--;
+            j1 = self->chSize - 2;
+            j = self->chSize - 1;
         }
 
         if (j1 != old_j1)

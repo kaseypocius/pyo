@@ -6721,10 +6721,10 @@ typedef struct
 static MYFLT
 TableMorph_clip(MYFLT x)
 {
-    if (x < 0.0)
-        return 0.0;
-    else if (x >= 0.999999)
-        return 0.999999;
+    if (!(x >= (MYFLT)0.0))
+        return (MYFLT)0.0;
+    else if (x >= (MYFLT)0.999999)
+        return (MYFLT)0.999999;
     else
         return x;
 }
@@ -6763,6 +6763,10 @@ TableMorph_compute_next_data_frame(TableMorph *self)
 
     interp = input * (len - 1);
     x = (int)(interp);
+    if (x < 0)
+        x = 0;
+    else if (x > len - 2)
+        x = len - 2;
     y = x + 1;
 
     PyObject *tabobj1 = PYO_CALL_METHOD_RET((PyObject *)PyList_GET_ITEM(self->sources, x), "getTableStream", "");

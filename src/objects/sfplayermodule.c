@@ -55,6 +55,8 @@ typedef struct
     MYFLT (*interp_func_ptr)(MYFLT *, T_SIZE_T, MYFLT, T_SIZE_T);
 } SfPlayer;
 
+#define SFPLAYER_MAX_TOTLEN 262144
+
 static void
 SfPlayer_readframes_i(SfPlayer *self)
 {
@@ -62,18 +64,58 @@ SfPlayer_readframes_i(SfPlayer *self)
     int i, j, shortbuflen, pad;
     T_SIZE_T totlen, buflen, bufindex;
     sf_count_t index;
+    MYFLT *buffer = NULL;
+    MYFLT *buffer2_flat = NULL;
+
+    if (self->sndChnls <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->trigsBuffer[i] = 0.0;
+        return;
+    }
 
     if (self->modebuffer[0] == 0)
         sp = PyFloat_AS_DOUBLE(self->speed);
     else
         sp = Stream_getData((Stream *)self->speed_stream)[0];
 
+    if (!isfinite(sp))
+        sp = (MYFLT)0.0;
+
+    if (sp == 0.0)
+    {
+        for (i = 0; i < (self->bufsize * self->sndChnls); i++)
+        {
+            self->samplesBuffer[i] = 0.0;
+        }
+        return;
+    }
+
     delta = MYFABS(sp) * self->srScale;
+    double max_buflen_d = (double)(SFPLAYER_MAX_TOTLEN / self->sndChnls);
+    if (max_buflen_d < (double)(self->bufsize + 64))
+        max_buflen_d = (double)(self->bufsize + 64);
+    if (!isfinite((double)delta) || (double)self->bufsize * (double)delta + 64.5 > max_buflen_d)
+    {
+        delta = (MYFLT)((max_buflen_d - 64.5) / (double)self->bufsize);
+        if (delta < (MYFLT)0.0)
+            delta = (MYFLT)0.0;
+    }
 
     buflen = (T_SIZE_T)(self->bufsize * delta + 0.5) + 64;
-    totlen = self->sndChnls * buflen;
-    MYFLT buffer[totlen];
-    MYFLT buffer2[self->sndChnls][buflen];
+    totlen = (T_SIZE_T)self->sndChnls * buflen;
+    buffer = (MYFLT *)PyMem_RawCalloc(totlen, sizeof(MYFLT));
+    buffer2_flat = (MYFLT *)PyMem_RawCalloc(totlen, sizeof(MYFLT));
+    if (buffer == NULL || buffer2_flat == NULL)
+    {
+        PyMem_RawFree(buffer);
+        PyMem_RawFree(buffer2_flat);
+        for (i = 0; i < (self->bufsize * self->sndChnls); i++)
+            self->samplesBuffer[i] = 0.0;
+        for (i = 0; i < self->bufsize; i++)
+            self->trigsBuffer[i] = 0.0;
+        return;
+    }
 
     if (sp > 0)   /* forward reading */
     {
@@ -95,37 +137,47 @@ SfPlayer_readframes_i(SfPlayer *self)
                     self->trigsBuffer[i] = 0.0;
                 }
 
-                return;
+                goto cleanup;
             }
         }
+
+        if (self->pointerPos < 0.0)
+            self->pointerPos = 0.0;
+        else if (self->pointerPos > (double)self->sndSize)
+            self->pointerPos = (double)self->sndSize;
 
         index = (sf_count_t)self->pointerPos;
         sf_seek(self->sf, index, SEEK_SET); /* sets position pointer in the file */
 
         /* fill a buffer with enough samples to satisfy speed reading */
         /* if not enough samples left in the file */
-        if ((index + buflen) > self->sndSize)
+        if ((index + (sf_count_t)buflen) > self->sndSize)
         {
-            shortbuflen = self->sndSize - index;
-            pad = (buflen - shortbuflen) * self->sndChnls;
-            SF_READ(self->sf, buffer, shortbuflen * self->sndChnls);
+            shortbuflen = (index < self->sndSize) ? (int)(self->sndSize - index) : 0;
+            if (shortbuflen > (int)buflen)
+                shortbuflen = (int)buflen;
+            pad = ((int)buflen - shortbuflen) * self->sndChnls;
+            if (shortbuflen > 0)
+                SF_READ(self->sf, buffer, (sf_count_t)shortbuflen * self->sndChnls);
 
-            if (self->loop == 0)   /* with zero padding if noloop */
+            if (self->loop != 0 && pad > 0)   /* wrap around and read new samples if loop */
             {
-                for (i = 0; i < pad; i++)
+                MYFLT *buftemp = (MYFLT *)PyMem_RawCalloc((size_t)pad, sizeof(MYFLT));
+                if (buftemp != NULL)
                 {
-                    buffer[i + shortbuflen * self->sndChnls] = 0.;
-                }
-            }
-            else   /* wrap around and read new samples if loop */
-            {
-                MYFLT buftemp[pad];
-                sf_seek(self->sf, (sf_count_t)self->startPos, SEEK_SET);
-                SF_READ(self->sf, buftemp, pad);
+                    sf_count_t sp_pos = (sf_count_t)self->startPos;
+                    if (sp_pos < 0)
+                        sp_pos = 0;
+                    else if (sp_pos > self->sndSize)
+                        sp_pos = self->sndSize;
+                    sf_seek(self->sf, sp_pos, SEEK_SET);
+                    SF_READ(self->sf, buftemp, pad);
 
-                for (i = 0; i < pad; i++)
-                {
-                    buffer[i + shortbuflen * self->sndChnls] = buftemp[i];
+                    for (i = 0; i < pad; i++)
+                    {
+                        buffer[i + shortbuflen * self->sndChnls] = buftemp[i];
+                    }
+                    PyMem_RawFree(buftemp);
                 }
             }
         }
@@ -133,22 +185,29 @@ SfPlayer_readframes_i(SfPlayer *self)
             SF_READ(self->sf, buffer, totlen);
 
         /* de-interleave samples */
-        for (i = 0; i < totlen; i++)
+        for (T_SIZE_T k = 0; k < totlen; k++)
         {
-            buffer2[i % self->sndChnls][(T_SIZE_T)(i / self->sndChnls)] = buffer[i];
+            buffer2_flat[(k % (T_SIZE_T)self->sndChnls) * buflen + (k / (T_SIZE_T)self->sndChnls)] = buffer[k];
         }
 
         /* fill samplesBuffer with samples */
         for (i = 0; i < self->bufsize; i++)
         {
             self->trigsBuffer[i] = 0.0;
-            bufpos = self->pointerPos - index;
+            bufpos = (MYFLT)(self->pointerPos - index);
+            if (bufpos < (MYFLT)0.0)
+                bufpos = (MYFLT)0.0;
             bufindex = (T_SIZE_T)bufpos;
             frac = bufpos - bufindex;
+            if (bufindex >= buflen)
+            {
+                bufindex = buflen - 1;
+                frac = (MYFLT)0.0;
+            }
 
             for (j = 0; j < self->sndChnls; j++)
             {
-                self->samplesBuffer[i + (j * self->bufsize)] = (*self->interp_func_ptr)(buffer2[j], bufindex, frac, buflen);
+                self->samplesBuffer[i + (j * self->bufsize)] = (*self->interp_func_ptr)(buffer2_flat + (T_SIZE_T)j * buflen, bufindex, frac, buflen);
             }
 
             self->pointerPos += delta;
@@ -185,57 +244,73 @@ SfPlayer_readframes_i(SfPlayer *self)
                     self->trigsBuffer[i] = 0.0;
                 }
 
-                return;
+                goto cleanup;
             }
         }
+
+        if (self->pointerPos < 0.0)
+            self->pointerPos = 0.0;
+        else if (self->pointerPos >= (double)self->sndSize)
+            self->pointerPos = (double)(self->sndSize > 0 ? self->sndSize - 1 : 0);
 
         index = (sf_count_t)self->pointerPos + 1;
 
         /* fill a buffer with enough samples to satisfy speed reading */
         /* if not enough samples to read in the file */
-        if ((index - buflen) < 0)
+        if ((index - (sf_count_t)buflen) < 0)
         {
-            shortbuflen = index;
-            int pad = buflen - shortbuflen;
-            int padlen = pad * self->sndChnls;
+            shortbuflen = (index > 0) ? (int)index : 0;
+            if (shortbuflen > (int)buflen)
+                shortbuflen = (int)buflen;
+            int pad_frames = (int)buflen - shortbuflen;
+            int padlen = pad_frames * self->sndChnls;
 
-            if (self->loop == 0)   /* with zero padding if noloop */
+            if (self->loop != 0 && padlen > 0)   /* wrap around and read new samples if loop */
             {
-                for (i = 0; i < padlen; i++)
+                MYFLT *buftemp = (MYFLT *)PyMem_RawCalloc((size_t)padlen, sizeof(MYFLT));
+                if (buftemp != NULL)
                 {
-                    buffer[i] = 0.;
+                    sf_count_t seek_pos = (sf_count_t)startPos - pad_frames;
+                    if (seek_pos < 0)
+                        seek_pos = 0;
+                    sf_seek(self->sf, seek_pos, SEEK_SET);
+                    SF_READ(self->sf, buftemp, padlen);
+
+                    for (i = 0; i < padlen; i++)
+                    {
+                        buffer[i] = buftemp[i];
+                    }
+                    PyMem_RawFree(buftemp);
                 }
             }
-            else   /* wrap around and read new samples if loop */
-            {
-                MYFLT buftemp[padlen];
-                sf_seek(self->sf, (sf_count_t)startPos - pad, SEEK_SET);
-                SF_READ(self->sf, buftemp, padlen);
 
-                for (i = 0; i < padlen; i++)
+            if (shortbuflen > 0)
+            {
+                int shortlen = shortbuflen * self->sndChnls;
+                MYFLT *buftemp2 = (MYFLT *)PyMem_RawCalloc((size_t)shortlen, sizeof(MYFLT));
+                if (buftemp2 != NULL)
                 {
-                    buffer[i] = buftemp[i];
+                    sf_seek(self->sf, 0, SEEK_SET); /* sets position pointer in the file */
+                    SF_READ(self->sf, buftemp2, shortlen);
+
+                    for (i = 0; i < shortlen; i++)
+                    {
+                        buffer[i + padlen] = buftemp2[i];
+                    }
+                    PyMem_RawFree(buftemp2);
                 }
-            }
-
-            MYFLT buftemp2[shortbuflen * self->sndChnls];
-            sf_seek(self->sf, 0, SEEK_SET); /* sets position pointer in the file */
-            SF_READ(self->sf, buftemp2, shortbuflen * self->sndChnls);
-
-            for (i = 0; i < (shortbuflen * self->sndChnls); i++)
-            {
-                buffer[i + padlen] = buftemp2[i];
             }
         }
         else /* without zero padding */
-            sf_seek(self->sf, index - buflen, SEEK_SET); /* sets position pointer in the file */
-
-        SF_READ(self->sf, buffer, totlen);
+        {
+            sf_seek(self->sf, index - (sf_count_t)buflen, SEEK_SET); /* sets position pointer in the file */
+            SF_READ(self->sf, buffer, totlen);
+        }
 
         /* de-interleave samples */
-        for (i = 0; i < totlen; i++)
+        for (T_SIZE_T k = 0; k < totlen; k++)
         {
-            buffer2[i % self->sndChnls][(T_SIZE_T)(i / self->sndChnls)] = buffer[i];
+            buffer2_flat[(k % (T_SIZE_T)self->sndChnls) * buflen + (k / (T_SIZE_T)self->sndChnls)] = buffer[k];
         }
 
         /* reverse arrays */
@@ -243,14 +318,15 @@ SfPlayer_readframes_i(SfPlayer *self)
 
         for (i = 0; i < self->sndChnls; i++)
         {
-            int a;
-            int b = buflen;
+            MYFLT *chbuf = buffer2_flat + (T_SIZE_T)i * buflen;
+            T_SIZE_T a;
+            T_SIZE_T b = buflen;
 
-            for (a = 0; a < --b; a++) //increment a and decrement b until they meet eachother
+            for (a = 0; a < --b; a++)
             {
-                swap = buffer2[i][a];       //put what's in a into swap space
-                buffer2[i][a] = buffer2[i][b];    //put what's in b into a
-                buffer2[i][b] = swap;       //put what's in the swap (a) into b
+                swap = chbuf[a];
+                chbuf[a] = chbuf[b];
+                chbuf[b] = swap;
             }
         }
 
@@ -258,13 +334,20 @@ SfPlayer_readframes_i(SfPlayer *self)
         for (i = 0; i < self->bufsize; i++)
         {
             self->trigsBuffer[i] = 0.0;
-            bufpos = index - self->pointerPos;
+            bufpos = (MYFLT)(index - self->pointerPos);
+            if (bufpos < (MYFLT)0.0)
+                bufpos = (MYFLT)0.0;
             bufindex = (T_SIZE_T)bufpos;
             frac = bufpos - bufindex;
+            if (bufindex >= buflen)
+            {
+                bufindex = buflen - 1;
+                frac = (MYFLT)0.0;
+            }
 
             for (j = 0; j < self->sndChnls; j++)
             {
-                self->samplesBuffer[i + (j * self->bufsize)] = (*self->interp_func_ptr)(buffer2[j], bufindex, frac, buflen);
+                self->samplesBuffer[i + (j * self->bufsize)] = (*self->interp_func_ptr)(buffer2_flat + (T_SIZE_T)j * buflen, bufindex, frac, buflen);
             }
 
             self->pointerPos -= delta;
@@ -278,13 +361,10 @@ SfPlayer_readframes_i(SfPlayer *self)
                 self->init = 0;
         }
     }
-    else   /* speed == 0.0 */
-    {
-        for (i = 0; i < (self->bufsize * self->sndChnls); i++)
-        {
-            self->samplesBuffer[i] = 0.0;
-        }
-    }
+
+cleanup:
+    PyMem_RawFree(buffer);
+    PyMem_RawFree(buffer2_flat);
 }
 
 static void
@@ -1798,18 +1878,54 @@ SfMarkerLooper_readframes_i(SfMarkerLooper *self)
     int i, j, shortbuflen;
     T_SIZE_T totlen, buflen, bufindex;
     sf_count_t index;
+    MYFLT *buffer = NULL;
+    MYFLT *buffer2_flat = NULL;
+
+    if (self->sndChnls <= 0)
+        return;
 
     if (self->modebuffer[0] == 0)
         sp = PyFloat_AS_DOUBLE(self->speed);
     else
         sp = Stream_getData((Stream *)self->speed_stream)[0];
 
+    if (!isfinite(sp))
+        sp = (MYFLT)0.0;
+
+    if (sp == 0.0)   /* speed == 0 */
+    {
+        self->lastDir = 0;
+
+        for (i = 0; i < (self->bufsize * self->sndChnls); i++)
+        {
+            self->samplesBuffer[i] = 0.0;
+        }
+        return;
+    }
+
     delta = MYFABS(sp) * self->srScale;
+    double max_buflen_d = (double)(SFPLAYER_MAX_TOTLEN / self->sndChnls);
+    if (max_buflen_d < (double)(self->bufsize + 64))
+        max_buflen_d = (double)(self->bufsize + 64);
+    if (!isfinite((double)delta) || (double)self->bufsize * (double)delta + 64.5 > max_buflen_d)
+    {
+        delta = (MYFLT)((max_buflen_d - 64.5) / (double)self->bufsize);
+        if (delta < (MYFLT)0.0)
+            delta = (MYFLT)0.0;
+    }
 
     buflen = (T_SIZE_T)(self->bufsize * delta + 0.5) + 64;
-    totlen = self->sndChnls * buflen;
-    MYFLT buffer[totlen];
-    MYFLT buffer2[self->sndChnls][buflen];
+    totlen = (T_SIZE_T)self->sndChnls * buflen;
+    buffer = (MYFLT *)PyMem_RawCalloc(totlen, sizeof(MYFLT));
+    buffer2_flat = (MYFLT *)PyMem_RawCalloc(totlen, sizeof(MYFLT));
+    if (buffer == NULL || buffer2_flat == NULL)
+    {
+        PyMem_RawFree(buffer);
+        PyMem_RawFree(buffer2_flat);
+        for (i = 0; i < (self->bufsize * self->sndChnls); i++)
+            self->samplesBuffer[i] = 0.0;
+        return;
+    }
 
     if (sp > 0)   /* reading forward */
     {
@@ -1828,47 +1944,74 @@ SfMarkerLooper_readframes_i(SfMarkerLooper *self)
             self->lastDir = 1;
         }
 
+        if (self->pointerPos < 0.0)
+            self->pointerPos = 0.0;
+        else if (self->pointerPos > (double)self->sndSize)
+            self->pointerPos = (double)self->sndSize;
+
         index = (sf_count_t)self->pointerPos;
         sf_seek(self->sf, index, SEEK_SET); /* sets position pointer in the file */
 
         /* fill a buffer with enough samples to satisfy speed reading */
         /* if not enough samples to read in the file */
-        if ((index + buflen) > self->endPos)
+        if ((index + (sf_count_t)buflen) > self->endPos)
         {
-            shortbuflen = self->endPos - index;
-            SF_READ(self->sf, buffer, shortbuflen * self->sndChnls);
+            shortbuflen = (index < (sf_count_t)self->endPos) ? (int)((sf_count_t)self->endPos - index) : 0;
+            if (shortbuflen > (int)buflen)
+                shortbuflen = (int)buflen;
+            if (shortbuflen > 0)
+                SF_READ(self->sf, buffer, (sf_count_t)shortbuflen * self->sndChnls);
 
             /* wrap around and read new samples if loop */
-            int pad = buflen - shortbuflen;
+            int pad = (int)buflen - shortbuflen;
             int padlen = pad * self->sndChnls;
-            MYFLT buftemp[padlen];
-            sf_seek(self->sf, (sf_count_t)self->nextStartPos, SEEK_SET);
-            SF_READ(self->sf, buftemp, padlen);
-
-            for (i = 0; i < (padlen); i++)
+            if (padlen > 0)
             {
-                buffer[i + shortbuflen * self->sndChnls] = buftemp[i];
+                MYFLT *buftemp = (MYFLT *)PyMem_RawCalloc((size_t)padlen, sizeof(MYFLT));
+                if (buftemp != NULL)
+                {
+                    sf_count_t nsp = (sf_count_t)self->nextStartPos;
+                    if (nsp < 0)
+                        nsp = 0;
+                    else if (nsp > self->sndSize)
+                        nsp = self->sndSize;
+                    sf_seek(self->sf, nsp, SEEK_SET);
+                    SF_READ(self->sf, buftemp, padlen);
+
+                    for (i = 0; i < padlen; i++)
+                    {
+                        buffer[i + shortbuflen * self->sndChnls] = buftemp[i];
+                    }
+                    PyMem_RawFree(buftemp);
+                }
             }
         }
         else /* without zero padding */
             SF_READ(self->sf, buffer, totlen);
 
         /* de-interleave samples */
-        for (i = 0; i < totlen; i++)
+        for (T_SIZE_T k = 0; k < totlen; k++)
         {
-            buffer2[i % self->sndChnls][(T_SIZE_T)(i / self->sndChnls)] = buffer[i];
+            buffer2_flat[(k % (T_SIZE_T)self->sndChnls) * buflen + (k / (T_SIZE_T)self->sndChnls)] = buffer[k];
         }
 
         /* fill data with samples */
         for (i = 0; i < self->bufsize; i++)
         {
-            bufpos = self->pointerPos - index;
+            bufpos = (MYFLT)(self->pointerPos - index);
+            if (bufpos < (MYFLT)0.0)
+                bufpos = (MYFLT)0.0;
             bufindex = (T_SIZE_T)bufpos;
             frac = bufpos - bufindex;
+            if (bufindex >= buflen)
+            {
+                bufindex = buflen - 1;
+                frac = (MYFLT)0.0;
+            }
 
             for (j = 0; j < self->sndChnls; j++)
             {
-                self->samplesBuffer[i + (j * self->bufsize)] = (*self->interp_func_ptr)(buffer2[j], bufindex, frac, buflen);
+                self->samplesBuffer[i + (j * self->bufsize)] = (*self->interp_func_ptr)(buffer2_flat + (T_SIZE_T)j * buflen, bufindex, frac, buflen);
             }
 
             self->pointerPos += delta;
@@ -1890,45 +2033,75 @@ SfMarkerLooper_readframes_i(SfMarkerLooper *self)
             self->pointerPos = self->startPos;
         }
 
+        if (self->pointerPos < 0.0)
+            self->pointerPos = 0.0;
+        else if (self->pointerPos >= (double)self->sndSize)
+            self->pointerPos = (double)(self->sndSize > 0 ? self->sndSize - 1 : 0);
+
         index = (sf_count_t)self->pointerPos + 1;
 
         /* fill a buffer with enough samples to satisfy speed reading */
         /* if not enough samples to read in the file */
-        if ((index - buflen) < self->endPos)
+        if ((index - (sf_count_t)buflen) < self->endPos)
         {
-            shortbuflen = index - self->endPos;
-            int pad = buflen - shortbuflen;
+            shortbuflen = (index > (sf_count_t)self->endPos) ? (int)(index - (sf_count_t)self->endPos) : 0;
+            if (shortbuflen > (int)buflen)
+                shortbuflen = (int)buflen;
+            int pad = (int)buflen - shortbuflen;
             int padlen = pad * self->sndChnls;
 
             /* wrap around and read new samples if loop */
-            MYFLT buftemp[padlen];
-            sf_seek(self->sf, (sf_count_t)self->nextStartPos - pad, SEEK_SET);
-            SF_READ(self->sf, buftemp, padlen);
-
-            for (i = 0; i < padlen; i++)
+            if (padlen > 0)
             {
-                buffer[i] = buftemp[i];
+                MYFLT *buftemp = (MYFLT *)PyMem_RawCalloc((size_t)padlen, sizeof(MYFLT));
+                if (buftemp != NULL)
+                {
+                    sf_count_t seek_pos = (sf_count_t)self->nextStartPos - pad;
+                    if (seek_pos < 0)
+                        seek_pos = 0;
+                    sf_seek(self->sf, seek_pos, SEEK_SET);
+                    SF_READ(self->sf, buftemp, padlen);
+
+                    for (i = 0; i < padlen; i++)
+                    {
+                        buffer[i] = buftemp[i];
+                    }
+                    PyMem_RawFree(buftemp);
+                }
             }
 
-            MYFLT buftemp2[shortbuflen * self->sndChnls];
-            sf_seek(self->sf, (sf_count_t)self->endPos, SEEK_SET); /* sets position pointer in the file */
-            SF_READ(self->sf, buftemp2, shortbuflen * self->sndChnls);
-
-            for (i = 0; i < (shortbuflen * self->sndChnls); i++)
+            if (shortbuflen > 0)
             {
-                buffer[i + padlen] = buftemp2[i];
+                int shortlen = shortbuflen * self->sndChnls;
+                MYFLT *buftemp2 = (MYFLT *)PyMem_RawCalloc((size_t)shortlen, sizeof(MYFLT));
+                if (buftemp2 != NULL)
+                {
+                    sf_count_t ep = (sf_count_t)self->endPos;
+                    if (ep < 0)
+                        ep = 0;
+                    else if (ep > self->sndSize)
+                        ep = self->sndSize;
+                    sf_seek(self->sf, ep, SEEK_SET); /* sets position pointer in the file */
+                    SF_READ(self->sf, buftemp2, shortlen);
+
+                    for (i = 0; i < shortlen; i++)
+                    {
+                        buffer[i + padlen] = buftemp2[i];
+                    }
+                    PyMem_RawFree(buftemp2);
+                }
             }
         }
         else   /* without zero padding */
         {
-            sf_seek(self->sf, index - buflen, SEEK_SET); /* sets position pointer in the file */
+            sf_seek(self->sf, index - (sf_count_t)buflen, SEEK_SET); /* sets position pointer in the file */
             SF_READ(self->sf, buffer, totlen);
         }
 
         /* de-interleave samples */
-        for (i = 0; i < totlen; i++)
+        for (T_SIZE_T k = 0; k < totlen; k++)
         {
-            buffer2[i % self->sndChnls][(T_SIZE_T)(i / self->sndChnls)] = buffer[i];
+            buffer2_flat[(k % (T_SIZE_T)self->sndChnls) * buflen + (k / (T_SIZE_T)self->sndChnls)] = buffer[k];
         }
 
         /* reverse arrays */
@@ -1936,27 +2109,35 @@ SfMarkerLooper_readframes_i(SfMarkerLooper *self)
 
         for (i = 0; i < self->sndChnls; i++)
         {
-            int a;
-            int b = buflen;
+            MYFLT *chbuf = buffer2_flat + (T_SIZE_T)i * buflen;
+            T_SIZE_T a;
+            T_SIZE_T b = buflen;
 
-            for (a = 0; a < --b; a++) //increment a and decrement b until they meet eachother
+            for (a = 0; a < --b; a++)
             {
-                swap = buffer2[i][a];       //put what's in a into swap space
-                buffer2[i][a] = buffer2[i][b];    //put what's in b into a
-                buffer2[i][b] = swap;       //put what's in the swap (a) into b
+                swap = chbuf[a];
+                chbuf[a] = chbuf[b];
+                chbuf[b] = swap;
             }
         }
 
         /* fill stream buffer with samples */
         for (i = 0; i < self->bufsize; i++)
         {
-            bufpos = index - self->pointerPos;
+            bufpos = (MYFLT)(index - self->pointerPos);
+            if (bufpos < (MYFLT)0.0)
+                bufpos = (MYFLT)0.0;
             bufindex = (T_SIZE_T)bufpos;
             frac = bufpos - bufindex;
+            if (bufindex >= buflen)
+            {
+                bufindex = buflen - 1;
+                frac = (MYFLT)0.0;
+            }
 
             for (j = 0; j < self->sndChnls; j++)
             {
-                self->samplesBuffer[i + (j * self->bufsize)] = (*self->interp_func_ptr)(buffer2[j], bufindex, frac, buflen);
+                self->samplesBuffer[i + (j * self->bufsize)] = (*self->interp_func_ptr)(buffer2_flat + (T_SIZE_T)j * buflen, bufindex, frac, buflen);
             }
 
             self->pointerPos -= delta;
@@ -1969,15 +2150,9 @@ SfMarkerLooper_readframes_i(SfMarkerLooper *self)
             self->pointerPos = self->startPos - off;
         }
     }
-    else   /* speed == 0 */
-    {
-        self->lastDir = 0;
 
-        for (i = 0; i < (self->bufsize * self->sndChnls); i++)
-        {
-            self->samplesBuffer[i] = 0.0;
-        }
-    }
+    PyMem_RawFree(buffer);
+    PyMem_RawFree(buffer2_flat);
 }
 
 static void
