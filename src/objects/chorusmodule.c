@@ -64,6 +64,46 @@ typedef struct
     MYFLT inc[8];
 } Chorus;
 
+static MYFLT
+chorus_wrap_lfo(MYFLT pos)
+{
+    if (!isfinite(pos))
+        return 0.0;
+
+    if (pos >= 0.0 && pos < 512.0)
+        return pos;
+
+    pos = MYFMOD(pos, (MYFLT)512.0);
+
+    if (pos < 0.0)
+        pos += 512.0;
+
+    if (pos >= 512.0 || pos < 0.0)
+        pos = 0.0;
+
+    return pos;
+}
+
+static MYFLT
+chorus_wrap_pos(MYFLT pos, long size)
+{
+    if (size <= 0 || !isfinite(pos))
+        return 0.0;
+
+    if (pos >= 0.0 && pos < size)
+        return pos;
+
+    pos = MYFMOD(pos, (MYFLT)size);
+
+    if (pos < 0.0)
+        pos += size;
+
+    if (pos >= size || pos < 0.0)
+        pos = 0.0;
+
+    return pos;
+}
+
 static void
 Chorus_process_ii(Chorus *self)
 {
@@ -74,15 +114,15 @@ Chorus_process_ii(Chorus *self)
     MYFLT dpth = PyFloat_AS_DOUBLE(self->depth);
     MYFLT feed = PyFloat_AS_DOUBLE(self->feedback);
 
-    if (dpth < 0)
-        dpth = 0;
-    else if (dpth > 5)
-        dpth = 5;
+    if (!(dpth >= 0.0))
+        dpth = 0.0;
+    else if (dpth > 5.0)
+        dpth = 5.0;
 
-    if (feed < 0)
-        feed = 0;
-    else if (feed > 1)
-        feed = 1;
+    if (!(feed >= 0.0))
+        feed = 0.0;
+    else if (feed > 1.0)
+        feed = 1.0;
 
     for (i = 0; i < self->bufsize; i++)
     {
@@ -92,20 +132,14 @@ Chorus_process_ii(Chorus *self)
 
         for (j = 0; j < 8; j++)
         {
-            if (self->pointerPos[j] < 0.0)
-                self->pointerPos[j] += 512.0;
-            else if (self->pointerPos[j] >= 512.0)
-                self->pointerPos[j] -= 512.0;
+            self->pointerPos[j] = chorus_wrap_lfo(self->pointerPos[j]);
 
             ipart = (int)self->pointerPos[j];
             fpart = self->pointerPos[j] - ipart;
             lfo = self->delay_devs[j] * dpth * (LFO_ARRAY[ipart] + (LFO_ARRAY[ipart + 1] - LFO_ARRAY[ipart]) * fpart) + self->delays[j];
             self->pointerPos[j] += self->inc[j];
 
-            pos = self->in_count[j] - lfo;
-
-            if (pos < 0)
-                pos += self->size[j];
+            pos = chorus_wrap_pos(self->in_count[j] - lfo, self->size[j]);
 
             ipart = (int)pos;
             fpart = pos - ipart;
@@ -137,34 +171,33 @@ Chorus_process_ai(Chorus *self)
     MYFLT *depth = Stream_getData((Stream *)self->depth_stream);
     MYFLT feed = PyFloat_AS_DOUBLE(self->feedback);
 
+    if (!(feed >= 0.0))
+        feed = 0.0;
+    else if (feed > 1.0)
+        feed = 1.0;
+
     for (i = 0; i < self->bufsize; i++)
     {
         inval = in[i];
         dpth = depth[i];
 
-        if (dpth < 0)
-            dpth = 0;
-        else if (dpth > 5)
-            dpth = 5;
+        if (!(dpth >= 0.0))
+            dpth = 0.0;
+        else if (dpth > 5.0)
+            dpth = 5.0;
 
         self->total_signal = 0.0;
 
         for (j = 0; j < 8; j++)
         {
-            if (self->pointerPos[j] < 0.0)
-                self->pointerPos[j] += 512.0;
-            else if (self->pointerPos[j] >= 512.0)
-                self->pointerPos[j] -= 512.0;
+            self->pointerPos[j] = chorus_wrap_lfo(self->pointerPos[j]);
 
             ipart = (int)self->pointerPos[j];
             fpart = self->pointerPos[j] - ipart;
             lfo = self->delay_devs[j] * dpth * (LFO_ARRAY[ipart] + (LFO_ARRAY[ipart + 1] - LFO_ARRAY[ipart]) * fpart) + self->delays[j];
             self->pointerPos[j] += self->inc[j];
 
-            pos = self->in_count[j] - lfo;
-
-            if (pos < 0)
-                pos += self->size[j];
+            pos = chorus_wrap_pos(self->in_count[j] - lfo, self->size[j]);
 
             ipart = (int)pos;
             fpart = pos - ipart;
@@ -196,34 +229,33 @@ Chorus_process_ia(Chorus *self)
     MYFLT dpth = PyFloat_AS_DOUBLE(self->depth);
     MYFLT *feedback = Stream_getData((Stream *)self->feedback_stream);
 
+    if (!(dpth >= 0.0))
+        dpth = 0.0;
+    else if (dpth > 5.0)
+        dpth = 5.0;
+
     for (i = 0; i < self->bufsize; i++)
     {
         inval = in[i];
         feed = feedback[i];
 
-        if (feed < 0)
-            feed = 0;
-        else if (feed > 1)
-            feed = 1;
+        if (!(feed >= 0.0))
+            feed = 0.0;
+        else if (feed > 1.0)
+            feed = 1.0;
 
         self->total_signal = 0.0;
 
         for (j = 0; j < 8; j++)
         {
-            if (self->pointerPos[j] < 0.0)
-                self->pointerPos[j] += 512.0;
-            else if (self->pointerPos[j] >= 512.0)
-                self->pointerPos[j] -= 512.0;
+            self->pointerPos[j] = chorus_wrap_lfo(self->pointerPos[j]);
 
             ipart = (int)self->pointerPos[j];
             fpart = self->pointerPos[j] - ipart;
             lfo = self->delay_devs[j] * dpth * (LFO_ARRAY[ipart] + (LFO_ARRAY[ipart + 1] - LFO_ARRAY[ipart]) * fpart) + self->delays[j];
             self->pointerPos[j] += self->inc[j];
 
-            pos = self->in_count[j] - lfo;
-
-            if (pos < 0)
-                pos += self->size[j];
+            pos = chorus_wrap_pos(self->in_count[j] - lfo, self->size[j]);
 
             ipart = (int)pos;
             fpart = pos - ipart;
@@ -261,34 +293,28 @@ Chorus_process_aa(Chorus *self)
         dpth = depth[i];
         feed = feedback[i];
 
-        if (dpth < 0)
-            dpth = 0;
-        else if (dpth > 5)
-            dpth = 5;
+        if (!(dpth >= 0.0))
+            dpth = 0.0;
+        else if (dpth > 5.0)
+            dpth = 5.0;
 
-        if (feed < 0)
-            feed = 0;
-        else if (feed > 1)
-            feed = 1;
+        if (!(feed >= 0.0))
+            feed = 0.0;
+        else if (feed > 1.0)
+            feed = 1.0;
 
         self->total_signal = 0.0;
 
         for (j = 0; j < 8; j++)
         {
-            if (self->pointerPos[j] < 0.0)
-                self->pointerPos[j] += 512.0;
-            else if (self->pointerPos[j] >= 512.0)
-                self->pointerPos[j] -= 512.0;
+            self->pointerPos[j] = chorus_wrap_lfo(self->pointerPos[j]);
 
             ipart = (int)self->pointerPos[j];
             fpart = self->pointerPos[j] - ipart;
             lfo = self->delay_devs[j] * dpth * (LFO_ARRAY[ipart] + (LFO_ARRAY[ipart + 1] - LFO_ARRAY[ipart]) * fpart) + self->delays[j];
             self->pointerPos[j] += self->inc[j];
 
-            pos = self->in_count[j] - lfo;
-
-            if (pos < 0)
-                pos += self->size[j];
+            pos = chorus_wrap_pos(self->in_count[j] - lfo, self->size[j]);
 
             ipart = (int)pos;
             fpart = pos - ipart;
@@ -319,7 +345,7 @@ Chorus_mix_i(Chorus *self)
     MYFLT mix = PyFloat_AS_DOUBLE(self->mix);
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
 
-    if (mix < 0.0)
+    if (!(mix >= 0.0))
         mix = 0.0;
     else if (mix > 1.0)
         mix = 1.0;
@@ -344,7 +370,7 @@ Chorus_mix_a(Chorus *self)
     {
         mix = mi[i];
 
-        if (mix < 0.0)
+        if (!(mix >= 0.0))
             mix = 0.0;
         else if (mix > 1.0)
             mix = 1.0;

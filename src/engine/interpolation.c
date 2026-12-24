@@ -24,11 +24,15 @@
 
 MYFLT nointerp(MYFLT *buf, T_SIZE_T index, MYFLT frac, T_SIZE_T size)
 {
+    if (buf == NULL || size <= 0 || index < 0 || index >= size)
+        return 0.0;
     return  buf[index];
 }
 
 MYFLT linear(MYFLT *buf, T_SIZE_T index, MYFLT frac, T_SIZE_T size)
 {
+    if (buf == NULL || size <= 0 || index < 0 || index >= size)
+        return 0.0;
     MYFLT x1 = buf[index];
     MYFLT x2 = buf[index + 1];
     return (x1 + (x2 - x1) * frac);
@@ -37,6 +41,8 @@ MYFLT linear(MYFLT *buf, T_SIZE_T index, MYFLT frac, T_SIZE_T size)
 MYFLT cosine(MYFLT *buf, T_SIZE_T index, MYFLT frac, T_SIZE_T size)
 {
     MYFLT frac2;
+    if (buf == NULL || size <= 0 || index < 0 || index >= size)
+        return 0.0;
     MYFLT x1 = buf[index];
     MYFLT x2 = buf[index + 1];
 
@@ -47,6 +53,9 @@ MYFLT cosine(MYFLT *buf, T_SIZE_T index, MYFLT frac, T_SIZE_T size)
 MYFLT cubic(MYFLT *buf, T_SIZE_T index, MYFLT frac, T_SIZE_T size)
 {
     MYFLT x0, x3, a0, a1, a2, a3;
+
+    if (buf == NULL || size <= 0 || index < 0 || index >= size)
+        return 0.0;
 
     if (size == 1)
         return buf[0];
