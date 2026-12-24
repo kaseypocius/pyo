@@ -77,11 +77,41 @@ typedef struct
     MYFLT rnd_halfRange[8];
 } WGVerb;
 
+static inline MYFLT
+wgverb_read_interp(const MYFLT *buf, long size, MYFLT xind)
+{
+    long ind;
+    MYFLT frac;
+
+    if (size <= 0 || !isfinite(xind))
+        return (MYFLT)0.0;
+
+    if (xind < (MYFLT)0.0 || xind >= (MYFLT)size)
+    {
+        xind -= MYFLOOR(xind / (MYFLT)size) * (MYFLT)size;
+        if (xind < (MYFLT)0.0 || xind >= (MYFLT)size)
+            xind = (MYFLT)0.0;
+    }
+
+    ind = (long)xind;
+    if (ind < 0 || ind >= size)
+    {
+        ind = 0;
+        frac = (MYFLT)0.0;
+    }
+    else
+    {
+        frac = xind - (MYFLT)ind;
+    }
+
+    return buf[ind] + (buf[ind + 1] - buf[ind]) * frac;
+}
+
 static void
 WGVerb_process_ii(WGVerb *self)
 {
-    MYFLT val, x, x1, xind, frac, junction, inval, filt;
-    int i, j, ind;
+    MYFLT val, xind, junction, inval, filt;
+    int i, j;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT feed = PyFloat_AS_DOUBLE(self->feedback);
@@ -123,14 +153,7 @@ WGVerb_process_ii(WGVerb *self)
 
             xind = self->in_count[j] - (self->delays[j] + self->rnd[j]);
 
-            if (xind < 0)
-                xind += self->size[j];
-
-            ind = (int)xind;
-            frac = xind - ind;
-            x = self->buffer[j][ind];
-            x1 = self->buffer[j][ind + 1];
-            val = x + (x1 - x) * frac;
+            val = wgverb_read_interp(self->buffer[j], self->size[j], xind);
             val *= feed;
             filt = (self->lastSamples[j] - val) * self->damp + val;
             self->total_signal += filt;
@@ -154,8 +177,8 @@ WGVerb_process_ii(WGVerb *self)
 static void
 WGVerb_process_ai(WGVerb *self)
 {
-    MYFLT val, x, x1, xind, frac, junction, inval, filt, feed;
-    int i, j, ind;
+    MYFLT val, xind, junction, inval, filt, feed;
+    int i, j;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT *feedback = Stream_getData((Stream *)self->feedback_stream);
@@ -199,14 +222,7 @@ WGVerb_process_ai(WGVerb *self)
 
             xind = self->in_count[j] - (self->delays[j] + self->rnd[j]);
 
-            if (xind < 0)
-                xind += self->size[j];
-
-            ind = (int)xind;
-            frac = xind - ind;
-            x = self->buffer[j][ind];
-            x1 = self->buffer[j][ind + 1];
-            val = x + (x1 - x) * frac;
+            val = wgverb_read_interp(self->buffer[j], self->size[j], xind);
             val *= feed;
             filt = (self->lastSamples[j] - val) * self->damp + val;
             self->total_signal += filt;
@@ -230,8 +246,8 @@ WGVerb_process_ai(WGVerb *self)
 static void
 WGVerb_process_ia(WGVerb *self)
 {
-    MYFLT val, x, x1, xind, frac, junction, inval, filt, freq;
-    int i, j, ind;
+    MYFLT val, xind, junction, inval, filt, freq;
+    int i, j;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT feed = PyFloat_AS_DOUBLE(self->feedback);
@@ -275,14 +291,7 @@ WGVerb_process_ia(WGVerb *self)
 
             xind = self->in_count[j] - (self->delays[j] + self->rnd[j]);
 
-            if (xind < 0)
-                xind += self->size[j];
-
-            ind = (int)xind;
-            frac = xind - ind;
-            x = self->buffer[j][ind];
-            x1 = self->buffer[j][ind + 1];
-            val = x + (x1 - x) * frac;
+            val = wgverb_read_interp(self->buffer[j], self->size[j], xind);
             val *= feed;
             filt = (self->lastSamples[j] - val) * self->damp + val;
             self->total_signal += filt;
@@ -306,8 +315,8 @@ WGVerb_process_ia(WGVerb *self)
 static void
 WGVerb_process_aa(WGVerb *self)
 {
-    MYFLT val, x, x1, xind, frac, junction, inval, filt, feed, freq;
-    int i, j, ind;
+    MYFLT val, xind, junction, inval, filt, feed, freq;
+    int i, j;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT *feedback = Stream_getData((Stream *)self->feedback_stream);
@@ -352,14 +361,7 @@ WGVerb_process_aa(WGVerb *self)
 
             xind = self->in_count[j] - (self->delays[j] + self->rnd[j]);
 
-            if (xind < 0)
-                xind += self->size[j];
-
-            ind = (int)xind;
-            frac = xind - ind;
-            x = self->buffer[j][ind];
-            x1 = self->buffer[j][ind + 1];
-            val = x + (x1 - x) * frac;
+            val = wgverb_read_interp(self->buffer[j], self->size[j], xind);
             val *= feed;
             filt = (self->lastSamples[j] - val) * self->damp + val;
             self->total_signal += filt;
@@ -811,8 +813,8 @@ typedef struct
 static void
 STReverb_process_ii(STReverb *self)
 {
-    int i, j, k, k2, ind, half;
-    MYFLT val, x, x1, xind, frac, junction, inval, filt, amp1, amp2, b, f, sum_ref, feed, step, invp;
+    int i, j, k, k2, half;
+    MYFLT val, xind, junction, inval, filt, amp1, amp2, b, f, sum_ref, feed, step, invp;
     MYFLT ref_amp_l[NUM_REFS];
     MYFLT ref_amp_r[NUM_REFS];
     MYFLT ref_buf[2];
@@ -930,14 +932,7 @@ STReverb_process_ii(STReverb *self)
 
                 xind = self->in_count[k][j] - (self->delays[k][j] + self->rnd[k][j]);
 
-                if (xind < 0)
-                    xind += self->size[k][j];
-
-                ind = (int)xind;
-                frac = xind - ind;
-                x = self->buffer[k][j][ind];
-                x1 = self->buffer[k][j][ind + 1];
-                val = x + (x1 - x) * frac;
+                val = wgverb_read_interp(self->buffer[k][j], self->size[k][j], xind);
                 val *= feed;
                 filt = val + (self->lastSamples[k][j] - val) * self->damp[k];
                 self->total_signal[k] += filt;
@@ -962,11 +957,11 @@ STReverb_process_ii(STReverb *self)
 static void
 STReverb_process_ai(STReverb *self)
 {
-    MYFLT val, x, x1, xind, frac, junction, inval, filt, amp1, amp2, b, f, sum_ref, inpos, feed, step, invp;
+    MYFLT val, xind, junction, inval, filt, amp1, amp2, b, f, sum_ref, inpos, feed, step, invp;
     MYFLT ref_amp_l[NUM_REFS];
     MYFLT ref_amp_r[NUM_REFS];
     MYFLT ref_buf[2];
-    int i, j, k, k2, ind, half;
+    int i, j, k, k2, half;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT *pos = Stream_getData((Stream *)self->inpos_stream);
@@ -1083,14 +1078,7 @@ STReverb_process_ai(STReverb *self)
 
                 xind = self->in_count[k][j] - (self->delays[k][j] + self->rnd[k][j]);
 
-                if (xind < 0)
-                    xind += self->size[k][j];
-
-                ind = (int)xind;
-                frac = xind - ind;
-                x = self->buffer[k][j][ind];
-                x1 = self->buffer[k][j][ind + 1];
-                val = x + (x1 - x) * frac;
+                val = wgverb_read_interp(self->buffer[k][j], self->size[k][j], xind);
                 val *= feed;
                 filt = val + (self->lastSamples[k][j] - val) * self->damp[k];
                 self->total_signal[k] += filt;
@@ -1115,11 +1103,11 @@ STReverb_process_ai(STReverb *self)
 static void
 STReverb_process_ia(STReverb *self)
 {
-    MYFLT val, x, x1, xind, frac, junction, inval, filt, amp1, amp2, b, f, sum_ref, feed, freq, step, invp;
+    MYFLT val, xind, junction, inval, filt, amp1, amp2, b, f, sum_ref, feed, freq, step, invp;
     MYFLT ref_amp_l[NUM_REFS];
     MYFLT ref_amp_r[NUM_REFS];
     MYFLT ref_buf[2];
-    int i, j, k, k2, ind, half;
+    int i, j, k, k2, half;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT inpos = PyFloat_AS_DOUBLE(self->inpos);
@@ -1236,14 +1224,7 @@ STReverb_process_ia(STReverb *self)
 
                 xind = self->in_count[k][j] - (self->delays[k][j] + self->rnd[k][j]);
 
-                if (xind < 0)
-                    xind += self->size[k][j];
-
-                ind = (int)xind;
-                frac = xind - ind;
-                x = self->buffer[k][j][ind];
-                x1 = self->buffer[k][j][ind + 1];
-                val = x + (x1 - x) * frac;
+                val = wgverb_read_interp(self->buffer[k][j], self->size[k][j], xind);
                 val *= feed;
                 filt = val + (self->lastSamples[k][j] - val) * self->damp[k];
                 self->total_signal[k] += filt;
@@ -1268,11 +1249,11 @@ STReverb_process_ia(STReverb *self)
 static void
 STReverb_process_aa(STReverb *self)
 {
-    MYFLT val, x, x1, xind, frac, junction, inval, filt, amp1, amp2, b, f, sum_ref, inpos, feed, freq, step, invp;
+    MYFLT val, xind, junction, inval, filt, amp1, amp2, b, f, sum_ref, inpos, feed, freq, step, invp;
     MYFLT ref_amp_l[NUM_REFS];
     MYFLT ref_amp_r[NUM_REFS];
     MYFLT ref_buf[2];
-    int i, j, k, k2, ind, half;
+    int i, j, k, k2, half;
 
     MYFLT *in = Stream_getData((Stream *)self->input_stream);
     MYFLT *pos = Stream_getData((Stream *)self->inpos_stream);
@@ -1390,14 +1371,7 @@ STReverb_process_aa(STReverb *self)
 
                 xind = self->in_count[k][j] - (self->delays[k][j] + self->rnd[k][j]);
 
-                if (xind < 0)
-                    xind += self->size[k][j];
-
-                ind = (int)xind;
-                frac = xind - ind;
-                x = self->buffer[k][j][ind];
-                x1 = self->buffer[k][j][ind + 1];
-                val = x + (x1 - x) * frac;
+                val = wgverb_read_interp(self->buffer[k][j], self->size[k][j], xind);
                 val *= feed;
                 filt = val + (self->lastSamples[k][j] - val) * self->damp[k];
                 self->total_signal[k] += filt;

@@ -34,14 +34,19 @@
 static MYFLT
 OscBank_clip(MYFLT x, int size)
 {
-    if (x >= size)
-    {
-        x -= (int)(x / size) * size;
-    }
-    else if (x < 0)
-    {
-        x += ((int)(-x / size) + 1) * size;
-    }
+    if (size <= 0 || !isfinite(x))
+        return 0.0;
+
+    if (x >= 0.0 && x < size)
+        return x;
+
+    x = MYFMOD(x, (MYFLT)size);
+
+    if (x < 0.0)
+        x += size;
+
+    if (x >= size || x < 0.0)
+        x = 0.0;
 
     return x;
 }
@@ -90,7 +95,8 @@ typedef struct
 static void
 OscBank_setFrequencies(OscBank *self, MYFLT freq, MYFLT spread)
 {
-    int i, seed;
+    int i;
+    unsigned int seed;
     MYFLT rnd;
     MYFLT scl = freq * spread;
 
@@ -100,7 +106,7 @@ OscBank_setFrequencies(OscBank *self, MYFLT freq, MYFLT spread)
 
         for (i = 0; i < self->stages; i++)
         {
-            seed = (seed * 15625 + 1) & 0xFFFF;
+            seed = (seed * 15625U + 1U) & 0xFFFFU;
             rnd = seed * 1.52587890625e-07 - 0.005 + 1.0;
             self->frequencies[i] = (freq + scl * i) * rnd;
         }
@@ -117,7 +123,8 @@ OscBank_setFrequencies(OscBank *self, MYFLT freq, MYFLT spread)
 static void
 OscBank_pickNewFrnds(OscBank *self, MYFLT frndf, MYFLT frnda)
 {
-    int i, seed;
+    int i;
+    unsigned int seed;
     self->ftime -= 1.0;
     self->finc = frndf / self->sr * self->bufsize;
 
@@ -131,8 +138,8 @@ OscBank_pickNewFrnds(OscBank *self, MYFLT frndf, MYFLT frnda)
     for (i = 0; i < self->stages; i++)
     {
         self->fOldValues[i] = self->fValues[i];
-        seed = (seed * 15625 + 1) & 0xFFFF;
-        self->fValues[i] = (seed - 0x8000) * 3.0517578125e-05 * frnda * self->frequencies[i];
+        seed = (seed * 15625U + 1U) & 0xFFFFU;
+        self->fValues[i] = ((int)seed - 0x8000) * 3.0517578125e-05 * frnda * self->frequencies[i];
         self->fDiffs[i] = self->fValues[i] - self->fOldValues[i];
     }
 }
@@ -140,7 +147,8 @@ OscBank_pickNewFrnds(OscBank *self, MYFLT frndf, MYFLT frnda)
 static void
 OscBank_pickNewArnds(OscBank *self, MYFLT arndf, MYFLT arnda)
 {
-    int i, seed;
+    int i;
+    unsigned int seed;
     self->atime -= 1.0;
     self->ainc = arndf / self->sr * self->bufsize;
 
@@ -154,7 +162,7 @@ OscBank_pickNewArnds(OscBank *self, MYFLT arndf, MYFLT arnda)
     for (i = 0; i < self->stages; i++)
     {
         self->aOldValues[i] = self->aValues[i];
-        seed = (seed * 15625 + 1) & 0xFFFF;
+        seed = (seed * 15625U + 1U) & 0xFFFFU;
         self->aValues[i] = seed * 1.52587890625e-05 * arnda;
         self->aDiffs[i] = self->aValues[i] - self->aOldValues[i];
     }
@@ -173,6 +181,9 @@ OscBank_readframes(OscBank *self)
     {
         self->data[i] = 0.0;
     }
+
+    if (size <= 0)
+        return;
 
     if (self->modebuffer[2] == 0)
         freq = PyFloat_AS_DOUBLE(self->freq);
