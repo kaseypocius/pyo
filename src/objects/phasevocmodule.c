@@ -36,6 +36,60 @@ isPowerOfTwo(int x)
     return (x != 0) && ((x & (x - 1)) == 0);
 }
 
+static inline MYFLT
+pv_wrap_table_pos(MYFLT pos)
+{
+    if (!isfinite(pos))
+        return (MYFLT)0.0;
+
+    if (pos >= (MYFLT)8192.0)
+    {
+        if (pos < (MYFLT)16384.0)
+            pos -= (MYFLT)8192.0;
+        else
+            pos = MYFMOD(pos, (MYFLT)8192.0);
+    }
+    else if (pos < (MYFLT)0.0)
+    {
+        if (pos >= (MYFLT)-8192.0)
+            pos += (MYFLT)8192.0;
+        else
+        {
+            pos = MYFMOD(pos, (MYFLT)8192.0);
+            if (pos < (MYFLT)0.0)
+                pos += (MYFLT)8192.0;
+        }
+    }
+
+    if (!(pos >= (MYFLT)0.0 && pos < (MYFLT)8192.0))
+        pos = (MYFLT)0.0;
+
+    return pos;
+}
+
+static inline MYFLT
+pv_wrap_unit_pos(MYFLT pos)
+{
+    if (!isfinite(pos))
+        return (MYFLT)0.0;
+
+    if (pos < (MYFLT)0.0)
+        pos += (MYFLT)1.0;
+    else if (pos >= (MYFLT)1.0)
+        pos -= (MYFLT)1.0;
+
+    if (!(pos >= (MYFLT)0.0 && pos < (MYFLT)1.0))
+    {
+        pos = MYFMOD(pos, (MYFLT)1.0);
+        if (pos < (MYFLT)0.0)
+            pos += (MYFLT)1.0;
+        if (!(pos >= (MYFLT)0.0 && pos < (MYFLT)1.0))
+            pos = (MYFLT)0.0;
+    }
+
+    return pos;
+}
+
 typedef struct
 {
     pyo_audio_HEAD
@@ -969,6 +1023,22 @@ PVAddSynth_realloc_memories(PVAddSynth *self)
     self->hopsize = self->size / self->olaps;
     self->inputLatency = self->size - self->hopsize;
     self->overcount = 0;
+
+    if (self->num < 1)
+        self->num = 1;
+    else if (self->num > self->hsize)
+        self->num = self->hsize;
+
+    if (self->first < 0)
+        self->first = 0;
+    else if (self->first > self->hsize)
+        self->first = self->hsize;
+
+    if (self->inc < 1)
+        self->inc = 1;
+    else if (self->inc > self->hsize)
+        self->inc = self->hsize;
+
     self->ppos = (MYFLT *)PyMem_RawRealloc(self->ppos, self->num * sizeof(MYFLT));
     self->amp = (MYFLT *)PyMem_RawRealloc(self->amp, self->num * sizeof(MYFLT));
     self->freq = (MYFLT *)PyMem_RawRealloc(self->freq, self->num * sizeof(MYFLT));
@@ -1022,20 +1092,20 @@ PVAddSynth_process_i(PVAddSynth *self)
             {
                 bin = k * self->inc + self->first;
 
-                if (bin < self->hsize)
+                if (bin >= 0 && bin < self->hsize)
                 {
                     tamp = magn[self->overcount][bin];
                     tfreq = freq[self->overcount][bin] * pitch;
+                    if (!isfinite(tamp))
+                        tamp = 0.0;
+                    if (!isfinite(tfreq))
+                        tfreq = 0.0;
                     inca = (tamp - self->amp[k]) / self->hopsize;
                     incf = (tfreq - self->freq[k]) / self->hopsize;
 
                     for (n = 0; n < self->hopsize; n++)
                     {
-                        self->ppos[k] += self->freq[k] * ratio;
-
-                        while (self->ppos[k] < 0.0) self->ppos[k] += 8192.0;
-
-                        while (self->ppos[k] >= 8192.0) self->ppos[k] -= 8192.0;
+                        self->ppos[k] = pv_wrap_table_pos(self->ppos[k] + self->freq[k] * ratio);
 
                         ipart = (int)self->ppos[k];
                         fpart = self->ppos[k] - ipart;
@@ -1093,20 +1163,20 @@ PVAddSynth_process_a(PVAddSynth *self)
             {
                 bin = k * self->inc + self->first;
 
-                if (bin < self->hsize)
+                if (bin >= 0 && bin < self->hsize)
                 {
                     tamp = magn[self->overcount][bin];
                     tfreq = freq[self->overcount][bin] * pitch;
+                    if (!isfinite(tamp))
+                        tamp = 0.0;
+                    if (!isfinite(tfreq))
+                        tfreq = 0.0;
                     inca = (tamp - self->amp[k]) / self->hopsize;
                     incf = (tfreq - self->freq[k]) / self->hopsize;
 
                     for (n = 0; n < self->hopsize; n++)
                     {
-                        self->ppos[k] += self->freq[k] * ratio;
-
-                        while (self->ppos[k] < 0.0) self->ppos[k] += 8192.0;
-
-                        while (self->ppos[k] >= 8192.0) self->ppos[k] -= 8192.0;
+                        self->ppos[k] = pv_wrap_table_pos(self->ppos[k] + self->freq[k] * ratio);
 
                         ipart = (int)self->ppos[k];
                         fpart = self->ppos[k] - ipart;
@@ -1535,7 +1605,7 @@ static void
 PVTranspose_process_i(PVTranspose *self)
 {
     int i, k, index;
-    MYFLT transpo;
+    MYFLT transpo, target;
     MYFLT **magn = PVStream_getMagn((PVStream *)self->input_stream);
     MYFLT **freq = PVStream_getFreq((PVStream *)self->input_stream);
     int *count = PVStream_getCount((PVStream *)self->input_stream);
@@ -1562,14 +1632,22 @@ PVTranspose_process_i(PVTranspose *self)
                 self->freq[self->overcount][k] = 0.0;
             }
 
-            for (k = 0; k < self->hsize; k++)
+            if (isfinite(transpo))
             {
-                index = (int)(k * transpo);
-
-                if (index < self->hsize)
+                for (k = 0; k < self->hsize; k++)
                 {
-                    self->magn[self->overcount][index] += magn[self->overcount][k];
-                    self->freq[self->overcount][index] = freq[self->overcount][k] * transpo;
+                    target = k * transpo;
+
+                    if (target >= (MYFLT)0.0 && target < (MYFLT)self->hsize)
+                    {
+                        index = (int)target;
+
+                        if (index >= 0 && index < self->hsize)
+                        {
+                            self->magn[self->overcount][index] += magn[self->overcount][k];
+                            self->freq[self->overcount][index] = freq[self->overcount][k] * transpo;
+                        }
+                    }
                 }
             }
 
@@ -1585,7 +1663,7 @@ static void
 PVTranspose_process_a(PVTranspose *self)
 {
     int i, k, index;
-    MYFLT transpo;
+    MYFLT transpo, target;
     MYFLT **magn = PVStream_getMagn((PVStream *)self->input_stream);
     MYFLT **freq = PVStream_getFreq((PVStream *)self->input_stream);
     int *count = PVStream_getCount((PVStream *)self->input_stream);
@@ -1614,14 +1692,22 @@ PVTranspose_process_a(PVTranspose *self)
                 self->freq[self->overcount][k] = 0.0;
             }
 
-            for (k = 0; k < self->hsize; k++)
+            if (isfinite(transpo))
             {
-                index = (int)(k * transpo);
-
-                if (index < self->hsize)
+                for (k = 0; k < self->hsize; k++)
                 {
-                    self->magn[self->overcount][index] += magn[self->overcount][k];
-                    self->freq[self->overcount][index] = freq[self->overcount][k] * transpo;
+                    target = k * transpo;
+
+                    if (target >= (MYFLT)0.0 && target < (MYFLT)self->hsize)
+                    {
+                        index = (int)target;
+
+                        if (index >= 0 && index < self->hsize)
+                        {
+                            self->magn[self->overcount][index] += magn[self->overcount][k];
+                            self->freq[self->overcount][index] = freq[self->overcount][k] * transpo;
+                        }
+                    }
                 }
             }
 
@@ -4112,10 +4198,10 @@ PVFilter_process_i(PVFilter *self)
     int tsize = TableStream_getSize((TableStream *)self->table);
     gain = PyFloat_AS_DOUBLE(self->gain);
 
-    if (gain < 0)
-        gain = 0.0;
-    else if (gain > 1)
-        gain = 1.0;
+    if (!(gain >= (MYFLT)0.0))
+        gain = (MYFLT)0.0;
+    else if (gain > (MYFLT)1.0)
+        gain = (MYFLT)1.0;
 
     if (self->size != size || self->olaps != olaps)
     {
@@ -4150,9 +4236,26 @@ PVFilter_process_i(PVFilter *self)
             {
                 for (k = 0; k < self->hsize; k++)
                 {
-                    index = k * factor;
-                    ipart = (int)index;
-                    binamp = tablelist[ipart] + (tablelist[ipart + 1] - tablelist[ipart]) * (index - ipart);
+                    if (tsize <= 0)
+                    {
+                        binamp = 0.0;
+                    }
+                    else
+                    {
+                        index = k * factor;
+                        ipart = (int)index;
+                        if (ipart < 0)
+                        {
+                            ipart = 0;
+                            index = 0.0;
+                        }
+                        else if (ipart >= tsize)
+                        {
+                            ipart = tsize - 1;
+                            index = (MYFLT)ipart;
+                        }
+                        binamp = tablelist[ipart] + (tablelist[ipart + 1] - tablelist[ipart]) * (index - ipart);
+                    }
                     amp = magn[self->overcount][k];
                     self->magn[self->overcount][k] = amp + ((binamp * amp) - amp) * gain;
                     self->freq[self->overcount][k] = freq[self->overcount][k];
@@ -4198,10 +4301,10 @@ PVFilter_process_a(PVFilter *self)
         {
             gain = gn[i];
 
-            if (gain < 0)
-                gain = 0.0;
-            else if (gain > 1)
-                gain = 1.0;
+            if (!(gain >= (MYFLT)0.0))
+                gain = (MYFLT)0.0;
+            else if (gain > (MYFLT)1.0)
+                gain = (MYFLT)1.0;
 
             if (self->mode == 0)
             {
@@ -4221,9 +4324,26 @@ PVFilter_process_a(PVFilter *self)
             {
                 for (k = 0; k < self->hsize; k++)
                 {
-                    index = k * factor;
-                    ipart = (int)index;
-                    binamp = tablelist[ipart] + (tablelist[ipart + 1] - tablelist[ipart]) * (index - ipart);
+                    if (tsize <= 0)
+                    {
+                        binamp = 0.0;
+                    }
+                    else
+                    {
+                        index = k * factor;
+                        ipart = (int)index;
+                        if (ipart < 0)
+                        {
+                            ipart = 0;
+                            index = 0.0;
+                        }
+                        else if (ipart >= tsize)
+                        {
+                            ipart = tsize - 1;
+                            index = (MYFLT)ipart;
+                        }
+                        binamp = tablelist[ipart] + (tablelist[ipart + 1] - tablelist[ipart]) * (index - ipart);
+                    }
                     amp = magn[self->overcount][k];
                     self->magn[self->overcount][k] = amp + ((binamp * amp) - amp) * gain;
                     self->freq[self->overcount][k] = freq[self->overcount][k];
@@ -4513,7 +4633,11 @@ PVDelay_realloc_memories(PVDelay *self)
     self->hsize = self->size / 2;
     self->hopsize = self->size / self->olaps;
     inputLatency = self->size - self->hopsize;
+    if (!isfinite(self->maxdelay) || self->maxdelay < 0.0)
+        self->maxdelay = 0.0;
     self->numFrames = (int)(self->maxdelay * self->sr / self->hopsize + 0.5);
+    if (self->numFrames < 1)
+        self->numFrames = 1;
     self->overcount = 0;
     self->framecount = 0;
 
@@ -4573,7 +4697,7 @@ static void
 PVDelay_process_zero(PVDelay *self)
 {
     int i, k, bindel;
-    MYFLT binfeed, mg, fr;
+    MYFLT binfeed, delval, mg, fr;
     MYFLT **magn = PVStream_getMagn((PVStream *)self->input_stream);
     MYFLT **freq = PVStream_getFreq((PVStream *)self->input_stream);
     int *count = PVStream_getCount((PVStream *)self->input_stream);
@@ -4601,12 +4725,14 @@ PVDelay_process_zero(PVDelay *self)
             {
                 if (k < tsize)
                 {
-                    bindel = (int)dellist[k];
+                    delval = dellist[k];
 
-                    if (bindel < 0)
+                    if (!isfinite(delval) || delval < (MYFLT)0.0)
                         bindel = 0;
-                    else if (bindel >= self->numFrames)
+                    else if (delval >= (MYFLT)self->numFrames)
                         bindel = self->numFrames - 1;
+                    else
+                        bindel = (int)delval;
                 }
                 else
                     bindel = 0;
@@ -4615,10 +4741,12 @@ PVDelay_process_zero(PVDelay *self)
                 {
                     binfeed = feedlist[k];
 
-                    if (binfeed < -1.0)
-                        binfeed = -1.0;
-                    else if (binfeed > 1.0)
-                        binfeed = 1.0;
+                    if (!isfinite(binfeed))
+                        binfeed = (MYFLT)0.0;
+                    else if (binfeed < (MYFLT)-1.0)
+                        binfeed = (MYFLT)-1.0;
+                    else if (binfeed > (MYFLT)1.0)
+                        binfeed = (MYFLT)1.0;
                 }
                 else
                     binfeed = 0;
@@ -4659,7 +4787,7 @@ static void
 PVDelay_process_scaled(PVDelay *self)
 {
     int i, k, bindel, ipart;
-    MYFLT binfeed, mg, fr, tfac, ffac, index;
+    MYFLT binfeed, delval, mg, fr, tfac, ffac, index;
     MYFLT **magn = PVStream_getMagn((PVStream *)self->input_stream);
     MYFLT **freq = PVStream_getFreq((PVStream *)self->input_stream);
     int *count = PVStream_getCount((PVStream *)self->input_stream);
@@ -4688,23 +4816,61 @@ PVDelay_process_scaled(PVDelay *self)
         {
             for (k = 0; k < self->hsize; k++)
             {
-                index = k * tfac;
-                ipart = (int)index;
-                bindel = (int)(dellist[ipart] + (dellist[ipart + 1] - dellist[ipart]) * (index - ipart));
+                if (tsize <= 0)
+                {
+                    delval = (MYFLT)0.0;
+                }
+                else
+                {
+                    index = k * tfac;
+                    ipart = (int)index;
+                    if (ipart < 0)
+                    {
+                        ipart = 0;
+                        index = (MYFLT)0.0;
+                    }
+                    else if (ipart >= tsize)
+                    {
+                        ipart = tsize - 1;
+                        index = (MYFLT)ipart;
+                    }
+                    delval = dellist[ipart] + (dellist[ipart + 1] - dellist[ipart]) * (index - ipart);
+                }
 
-                if (bindel < 0)
+                if (!isfinite(delval) || delval < (MYFLT)0.0)
                     bindel = 0;
-                else if (bindel >= self->numFrames)
+                else if (delval >= (MYFLT)self->numFrames)
                     bindel = self->numFrames - 1;
+                else
+                    bindel = (int)delval;
 
-                index = k * ffac;
-                ipart = (int)index;
-                binfeed = feedlist[ipart] + (feedlist[ipart + 1] - feedlist[ipart]) * (index - ipart);
+                if (fsize <= 0)
+                {
+                    binfeed = (MYFLT)0.0;
+                }
+                else
+                {
+                    index = k * ffac;
+                    ipart = (int)index;
+                    if (ipart < 0)
+                    {
+                        ipart = 0;
+                        index = (MYFLT)0.0;
+                    }
+                    else if (ipart >= fsize)
+                    {
+                        ipart = fsize - 1;
+                        index = (MYFLT)ipart;
+                    }
+                    binfeed = feedlist[ipart] + (feedlist[ipart + 1] - feedlist[ipart]) * (index - ipart);
+                }
 
-                if (binfeed < -1.0)
-                    binfeed = -1.0;
-                else if (binfeed > 1.0)
-                    binfeed = 1.0;
+                if (!isfinite(binfeed))
+                    binfeed = (MYFLT)0.0;
+                else if (binfeed < (MYFLT)-1.0)
+                    binfeed = (MYFLT)-1.0;
+                else if (binfeed > (MYFLT)1.0)
+                    binfeed = (MYFLT)1.0;
 
                 bindel = self->framecount - bindel;
 
@@ -5032,7 +5198,11 @@ PVBuffer_realloc_memories(PVBuffer *self)
     self->hsize = self->size / 2;
     self->hopsize = self->size / self->olaps;
     inputLatency = self->size - self->hopsize;
+    if (!isfinite(self->length) || self->length < 0.0)
+        self->length = 0.0;
     self->numFrames = (int)(self->length * self->sr / self->hopsize + 0.5);
+    if (self->numFrames < 1)
+        self->numFrames = 1;
     self->overcount = 0;
     self->framecount = 0;
 
@@ -5092,7 +5262,7 @@ static void
 PVBuffer_process_i(PVBuffer *self)
 {
     int i, k, frame, indexi;
-    MYFLT index, pitch;
+    MYFLT index, pitch, target;
     MYFLT **magn = PVStream_getMagn((PVStream *)self->input_stream);
     MYFLT **freq = PVStream_getFreq((PVStream *)self->input_stream);
     int *count = PVStream_getCount((PVStream *)self->input_stream);
@@ -5133,21 +5303,34 @@ PVBuffer_process_i(PVBuffer *self)
 
             index = ind[i];
 
-            if (index < 0.0)
-                index = 0.0;
-            else if (index >= 1.0)
-                index = 1.0;
+            if (!(index >= (MYFLT)0.0))
+                index = (MYFLT)0.0;
+            else if (index >= (MYFLT)1.0)
+                index = (MYFLT)1.0;
 
             frame = (int)(index * self->numFrames);
 
-            for (k = 0; k < self->hsize; k++)
-            {
-                indexi = (int)(k * pitch);
+            if (frame < 0)
+                frame = 0;
+            else if (frame >= self->numFrames)
+                frame = self->numFrames - 1;
 
-                if (indexi < self->hsize)
+            if (isfinite(pitch))
+            {
+                for (k = 0; k < self->hsize; k++)
                 {
-                    self->magn[self->overcount][indexi] += self->magn_buf[frame][k];
-                    self->freq[self->overcount][indexi] = self->freq_buf[frame][k] * pitch;
+                    target = k * pitch;
+
+                    if (target >= (MYFLT)0.0 && target < (MYFLT)self->hsize)
+                    {
+                        indexi = (int)target;
+
+                        if (indexi >= 0 && indexi < self->hsize)
+                        {
+                            self->magn[self->overcount][indexi] += self->magn_buf[frame][k];
+                            self->freq[self->overcount][indexi] = self->freq_buf[frame][k] * pitch;
+                        }
+                    }
                 }
             }
 
@@ -5163,7 +5346,7 @@ static void
 PVBuffer_process_a(PVBuffer *self)
 {
     int i, k, frame, indexi;
-    MYFLT index, pitch;
+    MYFLT index, pitch, target;
     MYFLT **magn = PVStream_getMagn((PVStream *)self->input_stream);
     MYFLT **freq = PVStream_getFreq((PVStream *)self->input_stream);
     int *count = PVStream_getCount((PVStream *)self->input_stream);
@@ -5205,21 +5388,34 @@ PVBuffer_process_a(PVBuffer *self)
             index = ind[i];
             pitch = pit[i];
 
-            if (index < 0.0)
-                index = 0.0;
-            else if (index >= 1.0)
-                index = 1.0;
+            if (!(index >= (MYFLT)0.0))
+                index = (MYFLT)0.0;
+            else if (index >= (MYFLT)1.0)
+                index = (MYFLT)1.0;
 
             frame = (int)(index * self->numFrames);
 
-            for (k = 0; k < self->hsize; k++)
-            {
-                indexi = (int)(k * pitch);
+            if (frame < 0)
+                frame = 0;
+            else if (frame >= self->numFrames)
+                frame = self->numFrames - 1;
 
-                if (indexi < self->hsize)
+            if (isfinite(pitch))
+            {
+                for (k = 0; k < self->hsize; k++)
                 {
-                    self->magn[self->overcount][indexi] += self->magn_buf[frame][k];
-                    self->freq[self->overcount][indexi] = self->freq_buf[frame][k] * pitch;
+                    target = k * pitch;
+
+                    if (target >= (MYFLT)0.0 && target < (MYFLT)self->hsize)
+                    {
+                        indexi = (int)target;
+
+                        if (indexi >= 0 && indexi < self->hsize)
+                        {
+                            self->magn[self->overcount][indexi] += self->magn_buf[frame][k];
+                            self->freq[self->overcount][indexi] = self->freq_buf[frame][k] * pitch;
+                        }
+                    }
                 }
             }
 
@@ -5562,7 +5758,7 @@ static void
 PVShift_process_i(PVShift *self)
 {
     int i, k, index, dev;
-    MYFLT shift, freqPerBin;
+    MYFLT shift, freqPerBin, devf;
     MYFLT **magn = PVStream_getMagn((PVStream *)self->input_stream);
     MYFLT **freq = PVStream_getFreq((PVStream *)self->input_stream);
     int *count = PVStream_getCount((PVStream *)self->input_stream);
@@ -5590,16 +5786,21 @@ PVShift_process_i(PVShift *self)
             }
 
             freqPerBin = self->sr / self->size;
-            dev = (int)MYFLOOR(shift / freqPerBin);
+            devf = MYFLOOR(shift / freqPerBin);
 
-            for (k = 0; k < self->hsize; k++)
+            if (isfinite(shift) && isfinite(devf) && devf > -(MYFLT)self->hsize && devf < (MYFLT)self->hsize)
             {
-                index = k + dev;
+                dev = (int)devf;
 
-                if (index >= 0 && index < self->hsize)
+                for (k = 0; k < self->hsize; k++)
                 {
-                    self->magn[self->overcount][index] += magn[self->overcount][k];
-                    self->freq[self->overcount][index] = freq[self->overcount][k] + shift;
+                    index = k + dev;
+
+                    if (index >= 0 && index < self->hsize)
+                    {
+                        self->magn[self->overcount][index] += magn[self->overcount][k];
+                        self->freq[self->overcount][index] = freq[self->overcount][k] + shift;
+                    }
                 }
             }
 
@@ -5615,7 +5816,7 @@ static void
 PVShift_process_a(PVShift *self)
 {
     int i, k, index, dev;
-    MYFLT shift, freqPerBin;
+    MYFLT shift, freqPerBin, devf;
     MYFLT **magn = PVStream_getMagn((PVStream *)self->input_stream);
     MYFLT **freq = PVStream_getFreq((PVStream *)self->input_stream);
     int *count = PVStream_getCount((PVStream *)self->input_stream);
@@ -5645,16 +5846,21 @@ PVShift_process_a(PVShift *self)
             }
 
             freqPerBin = self->sr / self->size;
-            dev = (int)MYFLOOR(shift / freqPerBin);
+            devf = MYFLOOR(shift / freqPerBin);
 
-            for (k = 0; k < self->hsize; k++)
+            if (isfinite(shift) && isfinite(devf) && devf > -(MYFLT)self->hsize && devf < (MYFLT)self->hsize)
             {
-                index = k + dev;
+                dev = (int)devf;
 
-                if (index >= 0 && index < self->hsize)
+                for (k = 0; k < self->hsize; k++)
                 {
-                    self->magn[self->overcount][index] += magn[self->overcount][k];
-                    self->freq[self->overcount][index] = freq[self->overcount][k] + shift;
+                    index = k + dev;
+
+                    if (index >= 0 && index < self->hsize)
+                    {
+                        self->magn[self->overcount][index] += magn[self->overcount][k];
+                        self->freq[self->overcount][index] = freq[self->overcount][k] + shift;
+                    }
                 }
             }
 
@@ -6058,13 +6264,7 @@ PVAmpMod_process_ii(PVAmpMod *self)
                 pos = self->pointers[k];
                 self->magn[self->overcount][k] = magn[self->overcount][k] * self->table[(int)pos];
                 self->freq[self->overcount][k] = freq[self->overcount][k];
-                pos += bfreq * MYPOW(spread, k) * self->factor;
-
-                while (pos >= 8192.0)
-                    pos -= 8192.0;
-
-                while (pos < 0.0)
-                    pos += 8192.0;
+                pos = pv_wrap_table_pos(pos + bfreq * MYPOW(spread, k) * self->factor);
 
                 self->pointers[k] = pos;
             }
@@ -6112,13 +6312,7 @@ PVAmpMod_process_ai(PVAmpMod *self)
                 pos = self->pointers[k];
                 self->magn[self->overcount][k] = magn[self->overcount][k] * self->table[(int)pos];
                 self->freq[self->overcount][k] = freq[self->overcount][k];
-                pos += bfreq * MYPOW(spread, k) * self->factor;
-
-                while (pos >= 8192.0)
-                    pos -= 8192.0;
-
-                while (pos < 0.0)
-                    pos += 8192.0;
+                pos = pv_wrap_table_pos(pos + bfreq * MYPOW(spread, k) * self->factor);
 
                 self->pointers[k] = pos;
             }
@@ -6166,13 +6360,7 @@ PVAmpMod_process_ia(PVAmpMod *self)
                 pos = self->pointers[k];
                 self->magn[self->overcount][k] = magn[self->overcount][k] * self->table[(int)pos];
                 self->freq[self->overcount][k] = freq[self->overcount][k];
-                pos += bfreq * MYPOW(spread, k) * self->factor;
-
-                while (pos >= 8192.0)
-                    pos -= 8192.0;
-
-                while (pos < 0.0)
-                    pos += 8192.0;
+                pos = pv_wrap_table_pos(pos + bfreq * MYPOW(spread, k) * self->factor);
 
                 self->pointers[k] = pos;
             }
@@ -6221,13 +6409,7 @@ PVAmpMod_process_aa(PVAmpMod *self)
                 pos = self->pointers[k];
                 self->magn[self->overcount][k] = magn[self->overcount][k] * self->table[(int)pos];
                 self->freq[self->overcount][k] = freq[self->overcount][k];
-                pos += bfreq * MYPOW(spread, k) * self->factor;
-
-                while (pos >= 8192.0)
-                    pos -= 8192.0;
-
-                while (pos < 0.0)
-                    pos += 8192.0;
+                pos = pv_wrap_table_pos(pos + bfreq * MYPOW(spread, k) * self->factor);
 
                 self->pointers[k] = pos;
             }
@@ -6584,10 +6766,10 @@ PVFreqMod_process_ii(PVFreqMod *self)
     else
         depth = Stream_getData((Stream *)self->depth_stream)[0];
 
-    if (depth < 0)
-        depth = 0.0;
-    else if (depth > 1)
-        depth = 1.0;
+    if (!(depth >= (MYFLT)0.0))
+        depth = (MYFLT)0.0;
+    else if (depth > (MYFLT)1.0)
+        depth = (MYFLT)1.0;
 
     if (self->size != size || self->olaps != olaps)
     {
@@ -6613,21 +6795,21 @@ PVFreqMod_process_ii(PVFreqMod *self)
             {
                 pos = self->pointers[k];
                 nfreq = freq[self->overcount][k] * (self->table[(int)pos] * depth + 1.0);
-                nbin = (int)(nfreq / freqPerBin);
-
-                if (nbin > 0 && nbin < self->hsize)
                 {
-                    self->magn[self->overcount][nbin] += magn[self->overcount][k];
-                    self->freq[self->overcount][nbin] = nfreq;
+                    MYFLT binf = nfreq / freqPerBin;
+                    if (isfinite(binf) && binf >= (MYFLT)1.0 && binf < (MYFLT)self->hsize)
+                    {
+                        nbin = (int)binf;
+
+                        if (nbin > 0 && nbin < self->hsize)
+                        {
+                            self->magn[self->overcount][nbin] += magn[self->overcount][k];
+                            self->freq[self->overcount][nbin] = nfreq;
+                        }
+                    }
                 }
 
-                pos += bfreq * MYPOW(spread, k) * self->factor;
-
-                while (pos >= 8192.0)
-                    pos -= 8192.0;
-
-                while (pos < 0.0)
-                    pos += 8192.0;
+                pos = pv_wrap_table_pos(pos + bfreq * MYPOW(spread, k) * self->factor);
 
                 self->pointers[k] = pos;
             }
@@ -6660,10 +6842,10 @@ PVFreqMod_process_ai(PVFreqMod *self)
     else
         depth = Stream_getData((Stream *)self->depth_stream)[0];
 
-    if (depth < 0)
-        depth = 0.0;
-    else if (depth > 1)
-        depth = 1.0;
+    if (!(depth >= (MYFLT)0.0))
+        depth = (MYFLT)0.0;
+    else if (depth > (MYFLT)1.0)
+        depth = (MYFLT)1.0;
 
     if (self->size != size || self->olaps != olaps)
     {
@@ -6690,21 +6872,21 @@ PVFreqMod_process_ai(PVFreqMod *self)
             {
                 pos = self->pointers[k];
                 nfreq = freq[self->overcount][k] * (self->table[(int)pos] * depth + 1.0);
-                nbin = (int)(nfreq / freqPerBin);
-
-                if (nbin > 0 && nbin < self->hsize)
                 {
-                    self->magn[self->overcount][nbin] += magn[self->overcount][k];
-                    self->freq[self->overcount][nbin] = nfreq;
+                    MYFLT binf = nfreq / freqPerBin;
+                    if (isfinite(binf) && binf >= (MYFLT)1.0 && binf < (MYFLT)self->hsize)
+                    {
+                        nbin = (int)binf;
+
+                        if (nbin > 0 && nbin < self->hsize)
+                        {
+                            self->magn[self->overcount][nbin] += magn[self->overcount][k];
+                            self->freq[self->overcount][nbin] = nfreq;
+                        }
+                    }
                 }
 
-                pos += bfreq * MYPOW(spread, k) * self->factor;
-
-                while (pos >= 8192.0)
-                    pos -= 8192.0;
-
-                while (pos < 0.0)
-                    pos += 8192.0;
+                pos = pv_wrap_table_pos(pos + bfreq * MYPOW(spread, k) * self->factor);
 
                 self->pointers[k] = pos;
             }
@@ -6735,10 +6917,10 @@ PVFreqMod_process_ia(PVFreqMod *self)
     else
         depth = Stream_getData((Stream *)self->depth_stream)[0];
 
-    if (depth < 0)
-        depth = 0.0;
-    else if (depth > 1)
-        depth = 1.0;
+    if (!(depth >= (MYFLT)0.0))
+        depth = (MYFLT)0.0;
+    else if (depth > (MYFLT)1.0)
+        depth = (MYFLT)1.0;
 
     if (self->size != size || self->olaps != olaps)
     {
@@ -6767,21 +6949,21 @@ PVFreqMod_process_ia(PVFreqMod *self)
             {
                 pos = self->pointers[k];
                 nfreq = freq[self->overcount][k] * (self->table[(int)pos] * depth + 1.0);
-                nbin = (int)(nfreq / freqPerBin);
-
-                if (nbin > 0 && nbin < self->hsize)
                 {
-                    self->magn[self->overcount][nbin] += magn[self->overcount][k];
-                    self->freq[self->overcount][nbin] = nfreq;
+                    MYFLT binf = nfreq / freqPerBin;
+                    if (isfinite(binf) && binf >= (MYFLT)1.0 && binf < (MYFLT)self->hsize)
+                    {
+                        nbin = (int)binf;
+
+                        if (nbin > 0 && nbin < self->hsize)
+                        {
+                            self->magn[self->overcount][nbin] += magn[self->overcount][k];
+                            self->freq[self->overcount][nbin] = nfreq;
+                        }
+                    }
                 }
 
-                pos += bfreq * MYPOW(spread, k) * self->factor;
-
-                while (pos >= 8192.0)
-                    pos -= 8192.0;
-
-                while (pos < 0.0)
-                    pos += 8192.0;
+                pos = pv_wrap_table_pos(pos + bfreq * MYPOW(spread, k) * self->factor);
 
                 self->pointers[k] = pos;
             }
@@ -6812,10 +6994,10 @@ PVFreqMod_process_aa(PVFreqMod *self)
     else
         depth = Stream_getData((Stream *)self->depth_stream)[0];
 
-    if (depth < 0)
-        depth = 0.0;
-    else if (depth > 1)
-        depth = 1.0;
+    if (!(depth >= (MYFLT)0.0))
+        depth = (MYFLT)0.0;
+    else if (depth > (MYFLT)1.0)
+        depth = (MYFLT)1.0;
 
     if (self->size != size || self->olaps != olaps)
     {
@@ -6845,21 +7027,21 @@ PVFreqMod_process_aa(PVFreqMod *self)
             {
                 pos = self->pointers[k];
                 nfreq = freq[self->overcount][k] * (self->table[(int)pos] * depth + 1.0);
-                nbin = (int)(nfreq / freqPerBin);
-
-                if (nbin > 0 && nbin < self->hsize)
                 {
-                    self->magn[self->overcount][nbin] += magn[self->overcount][k];
-                    self->freq[self->overcount][nbin] = nfreq;
+                    MYFLT binf = nfreq / freqPerBin;
+                    if (isfinite(binf) && binf >= (MYFLT)1.0 && binf < (MYFLT)self->hsize)
+                    {
+                        nbin = (int)binf;
+
+                        if (nbin > 0 && nbin < self->hsize)
+                        {
+                            self->magn[self->overcount][nbin] += magn[self->overcount][k];
+                            self->freq[self->overcount][nbin] = nfreq;
+                        }
+                    }
                 }
 
-                pos += bfreq * MYPOW(spread, k) * self->factor;
-
-                while (pos >= 8192.0)
-                    pos -= 8192.0;
-
-                while (pos < 0.0)
-                    pos += 8192.0;
+                pos = pv_wrap_table_pos(pos + bfreq * MYPOW(spread, k) * self->factor);
 
                 self->pointers[k] = pos;
             }
@@ -7173,7 +7355,11 @@ PVBufLoops_realloc_memories(PVBufLoops *self)
     self->hsize = self->size / 2;
     self->hopsize = self->size / self->olaps;
     inputLatency = self->size - self->hopsize;
+    if (!isfinite(self->length) || self->length < 0.0)
+        self->length = 0.0;
     self->numFrames = (int)(self->length * self->sr / self->hopsize + 0.5);
+    if (self->numFrames < 1)
+        self->numFrames = 1;
     self->OneOnNumFrames = 1.0 / self->numFrames;
     self->overcount = 0;
     self->framecount = 0;
@@ -7386,29 +7572,15 @@ PVBufLoops_process(PVBufLoops *self)
 
                 for (k = 0; k < self->hsize; k++)
                 {
-                    pos = self->pointers[k];
+                    pos = pv_wrap_unit_pos(self->pointers[k]);
                     frame = (int)(pos * (self->numFrames - 1));
+                    if (frame < 0)
+                        frame = 0;
+                    else if (frame >= self->numFrames)
+                        frame = self->numFrames - 1;
                     self->magn[self->overcount][k] = self->magn_buf[frame][k];
                     self->freq[self->overcount][k] = self->freq_buf[frame][k];
-                    pos += self->OneOnNumFrames * self->speeds[k];
-
-                    if (pos < 0.0)
-                        pos += 1.0;
-                    else if (pos >= 1.0)
-                        pos -= 1.0;
-
-                    if (pos < 0.0 || pos >= 1.0)
-                    {
-                        pos = MYFMOD(pos, 1.0);
-                        if (pos < 0.0)
-                            pos += 1.0;
-
-                        /* Negative remainders can round up to the endpoint. */
-                        if (pos >= 1.0)
-                            pos = 0.0;
-                    }
-
-                    self->pointers[k] = pos;
+                    self->pointers[k] = pv_wrap_unit_pos(pos + self->OneOnNumFrames * self->speeds[k]);
                 }
 
             }
@@ -7708,7 +7880,11 @@ PVBufTabLoops_realloc_memories(PVBufTabLoops *self)
     self->hsize = self->size / 2;
     self->hopsize = self->size / self->olaps;
     inputLatency = self->size - self->hopsize;
+    if (!isfinite(self->length) || self->length < 0.0)
+        self->length = 0.0;
     self->numFrames = (int)(self->length * self->sr / self->hopsize + 0.5);
+    if (self->numFrames < 1)
+        self->numFrames = 1;
     self->OneOnNumFrames = 1.0 / self->numFrames;
     self->overcount = 0;
     self->framecount = 0;
@@ -7815,30 +7991,18 @@ PVBufTabLoops_process(PVBufTabLoops *self)
             {
                 for (k = 0; k < self->hsize; k++)
                 {
-                    pos = self->pointers[k];
+                    pos = pv_wrap_unit_pos(self->pointers[k]);
                     frame = (int)(pos * (self->numFrames - 1));
+                    if (frame < 0)
+                        frame = 0;
+                    else if (frame >= self->numFrames)
+                        frame = self->numFrames - 1;
                     self->magn[self->overcount][k] = self->magn_buf[frame][k];
                     self->freq[self->overcount][k] = self->freq_buf[frame][k];
 
                     if (k < splen)
                     {
-                        pos += self->OneOnNumFrames * spds[k];
-
-                        if (pos < 0.0)
-                            pos += 1.0;
-                        else if (pos >= 1.0)
-                            pos -= 1.0;
-
-                        if (pos < 0.0 || pos >= 1.0)
-                        {
-                            pos = MYFMOD(pos, 1.0);
-                            if (pos < 0.0)
-                                pos += 1.0;
-
-                            /* Negative remainders can round up to the endpoint. */
-                            if (pos >= 1.0)
-                                pos = 0.0;
-                        }
+                        pos = pv_wrap_unit_pos(pos + self->OneOnNumFrames * spds[k]);
                     }
 
                     self->pointers[k] = pos;
