@@ -11,6 +11,20 @@ Pyo `master` at `f5a88f7a` includes the four changes below, following the earlie
   3. [PR #5](https://github.com/kaseypocius/pyo/pull/5) — `antigravity/lcg-seed-and-oscbank-bounds` (`0ee2b79`): Fixes signed 32-bit LCG integer overflows (`oscbankmodule.c:103,134,157` and `noisemodule.c:54`), `OscBank_clip` heap-buffer-overflow/SEGV, `Chorus_process_ia` missing `depth` clamp (`heap-buffer-overflow`), `Chorus_process_ai` missing `feedback` clamp, and `NaN`/wrap bounds across `Chorus` with `tests/pytests/test_lcg_oscbank_chorus_bounds.py`.
   4. [PR #6](https://github.com/kaseypocius/pyo/pull/6) — `antigravity/oscil-matrix-interp-bounds` (`3803f8d`): Fixes `OscTrig`/`TableRead` `heap-use-after-free`, `SuperSaw`/`Sine`/`SineLoop`/`FM`/`CrossFM`/`SumOsc` UBSan OOB + SEGV, `Osc`/`Pointer2` `cubic` `heap-buffer-overflow`, and `MatrixPointer` SEGV across `src/objects/oscilmodule.c`, `src/objects/matrixmodule.c`, and `src/engine/interpolation.c` with `tests/pytests/test_oscil_matrix_interp_bounds.py`.
 
+## Pending Draft PRs (Round 2, based on `master@24bf433`)
+
+  1. [PR #8](https://github.com/kaseypocius/pyo/pull/8) — `antigravity/phasevoc-bounds-and-wrap` (`08a8f3f`): Fixes `src/objects/phasevocmodule.c` bounds, infinite-loop phase wraps, and non-finite guards across `PVBuffer`, `PVTranspose`, `PVAmpMod`, `PVFreqMod`, `PVAddSynth`, `PVDelay`, `PVFilter`, `PVShift`, `PVBufLoops`, and `PVBufTabLoops` with `tests/pytests/test_phasevoc_bounds.py`.
+     - Pre-fix (`24bf433`, 32-bit ASan+UBSan): **51 failed, 8 passed, 13 deselected** (`78.84s`).
+     - Post-fix 32-bit ASan+UBSan (`halt_on_error=1`): **72/72 passed** in `test_phasevoc_bounds.py` (`18.76s`) and **310/310 passed** across `*bounds.py`, `test_baseObjects.py`, and `test_functions.py` (`35.40s`).
+     - Post-fix 64-bit `pyo64` UBSan (`halt_on_error=1`): **191/191 passed** across `*bounds.py` (`17.84s`).
+     - Bit-exact DSP check vs `24bf433` (20 normal finite cases, 48 kHz float32 WAV): **`max_abs_diff = 0.0`**.
+  2. [PR #9](https://github.com/kaseypocius/pyo/pull/9) — `antigravity/sfplayer-pan-table-waveguide-bounds` (`fa42741`): Replaces unbounded `SfPlayer`/`SfMarkerLooper` stack VLAs with bounded zero-initialized heap buffers and adds NaN-safe/bounds guards across `Switcher`, `Selector`, `TableMorph`, and `Waveguide` (`src/objects/sfplayermodule.c`, `panmodule.c`, `tablemodule.c`, `delaymodule.c`) with `tests/pytests/test_sfplayer_pan_table_waveguide_bounds.py`.
+     - Pre-fix (`24bf433`, 32-bit ASan+UBSan): **22 failed, 11 passed** (`16.61s`).
+     - Post-fix 32-bit ASan+UBSan (`halt_on_error=1`): **271/271 passed** across `*bounds.py`, `test_baseObjects.py`, and `test_functions.py` (`18.99s`).
+     - Post-fix 64-bit `pyo64` UBSan (`halt_on_error=1`): **152/152 passed** across `*bounds.py` (`9.27s`).
+     - Bit-exact DSP check vs `24bf433` (15 normal finite cases, 48 kHz float32 WAV): **`max_abs_diff = 0.0`**.
+     - `git merge-tree` vs PR #8: **0 conflicts**.
+
 ## Current Linux checks
 
 The four bounds suites passed **119 of 119 tests in single precision** and **119 of 119 in double precision** on Debian 13 x86-64 with Python 3.12.14, GCC and libsndfile 1.2.2. Both runs loaded local extensions built from `f5a88f7a` without sanitizers. Each emitted one pytest deprecation warning from the AnyIO plugin.
