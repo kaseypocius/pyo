@@ -62,6 +62,9 @@ MatrixStream_getInterpPointFromPos(MatrixStream *self, MYFLT x, MYFLT y)
     MYFLT xpos, ypos, xfpart, yfpart, x1, x2, x3, x4;
     int xipart, yipart;
 
+    if (self->data == NULL || self->width <= 0 || self->height <= 0)
+        return 0.0;
+
     xpos = x * self->width;
 
     if (xpos < 0)
@@ -69,15 +72,20 @@ MatrixStream_getInterpPointFromPos(MatrixStream *self, MYFLT x, MYFLT y)
     else if (xpos >= self->width)
         xpos -= self->width;
 
-    if (xpos < 0 || xpos >= self->width)
+    if (!(xpos >= 0 && xpos < self->width))
     {
-        xpos = MYFMOD(xpos, self->width);
-        if (xpos < 0)
-            xpos += self->width;
-
-        /* Negative remainders can round up to the endpoint. */
-        if (xpos >= self->width)
+        if (!isfinite(xpos))
             xpos = 0;
+        else
+        {
+            xpos = MYFMOD(xpos, self->width);
+            if (xpos < 0)
+                xpos += self->width;
+
+            /* Negative remainders can round up to the endpoint. */
+            if (!(xpos >= 0 && xpos < self->width))
+                xpos = 0;
+        }
     }
 
     ypos = y * self->height;
@@ -87,15 +95,20 @@ MatrixStream_getInterpPointFromPos(MatrixStream *self, MYFLT x, MYFLT y)
     else if (ypos >= self->height)
         ypos -= self->height;
 
-    if (ypos < 0 || ypos >= self->height)
+    if (!(ypos >= 0 && ypos < self->height))
     {
-        ypos = MYFMOD(ypos, self->height);
-        if (ypos < 0)
-            ypos += self->height;
-
-        /* Negative remainders can round up to the endpoint. */
-        if (ypos >= self->height)
+        if (!isfinite(ypos))
             ypos = 0;
+        else
+        {
+            ypos = MYFMOD(ypos, self->height);
+            if (ypos < 0)
+                ypos += self->height;
+
+            /* Negative remainders can round up to the endpoint. */
+            if (!(ypos >= 0 && ypos < self->height))
+                ypos = 0;
+        }
     }
 
     xipart = (int)xpos;

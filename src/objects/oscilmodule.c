@@ -44,7 +44,7 @@ static const MYFLT CHENLEE_ALT_SCALE = 0.02;
 static MYFLT
 _clip(MYFLT x)
 {
-    if (x < 0.0)
+    if (!(x > 0.0))
         return 0.0;
     else if (x >= 1.0)
         return 1.0;
@@ -55,16 +55,18 @@ _clip(MYFLT x)
 static MYFLT
 Sine_clip(MYFLT x)
 {
-    if (x < 0)
-    {
-        x += ((int)(-x * ONE_OVER_512) + 1) * 512;
-        if (x >= 512)
-            x = 0;
-    }
-    else if (x >= 512)
-    {
-        x -= (int)(x * ONE_OVER_512) * 512;
-    }
+    if (!isfinite(x))
+        return 0.0;
+
+    if (x >= 0.0 && x < 512.0)
+        return x;
+
+    x = MYFMOD(x, (MYFLT)512.0);
+    if (x < 0.0)
+        x += 512.0;
+
+    if (x >= 512.0 || x < 0.0)
+        x = 0.0;
 
     return x;
 }
@@ -99,16 +101,8 @@ Sine_readframes_ii(Sine *self)
         if (pos >= 512)
             pos -= 512;
 
-        if (pos < 0 || pos >= 512)
-        {
-            pos = MYFMOD(pos, 512);
-            if (pos < 0)
-                pos += 512;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= 512)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < 512))
+            pos = Sine_clip(pos);
 
         ipart = (int)pos;
         self->data[i] = SINE_ARRAY[ipart] + (SINE_ARRAY[ipart + 1] - SINE_ARRAY[ipart]) * (pos - ipart);
@@ -136,16 +130,8 @@ Sine_readframes_ai(Sine *self)
         if (pos >= 512)
             pos -= 512;
 
-        if (pos < 0 || pos >= 512)
-        {
-            pos = MYFMOD(pos, 512);
-            if (pos < 0)
-                pos += 512;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= 512)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < 512))
+            pos = Sine_clip(pos);
 
         ipart = (int)pos;
         self->data[i] = SINE_ARRAY[ipart] + (SINE_ARRAY[ipart + 1] - SINE_ARRAY[ipart]) * (pos - ipart);
@@ -171,16 +157,8 @@ Sine_readframes_ia(Sine *self)
         if (pos >= 512)
             pos -= 512;
 
-        if (pos < 0 || pos >= 512)
-        {
-            pos = MYFMOD(pos, 512);
-            if (pos < 0)
-                pos += 512;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= 512)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < 512))
+            pos = Sine_clip(pos);
 
         ipart = (int)pos;
         self->data[i] = SINE_ARRAY[ipart] + (SINE_ARRAY[ipart + 1] - SINE_ARRAY[ipart]) * (pos - ipart);
@@ -208,16 +186,8 @@ Sine_readframes_aa(Sine *self)
         if (pos >= 512)
             pos -= 512;
 
-        if (pos < 0 || pos >= 512)
-        {
-            pos = MYFMOD(pos, 512);
-            if (pos < 0)
-                pos += 512;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= 512)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < 512))
+            pos = Sine_clip(pos);
 
         ipart = (int)pos;
         self->data[i] = SINE_ARRAY[ipart] + (SINE_ARRAY[ipart + 1] - SINE_ARRAY[ipart]) * (pos - ipart);
@@ -1344,16 +1314,18 @@ PyoCreateSineLoopType(PyObject *module)
 static double
 Osc_clip(double x, T_SIZE_T size)
 {
-    if (x < 0)
-    {
-        x += ((T_SIZE_T)(-x / size) + 1) * size;
-        if (x >= size)
-            x = 0;
-    }
-    else if (x >= size)
-    {
-        x -= (T_SIZE_T)(x / size) * size;
-    }
+    if (size <= 0 || !isfinite(x))
+        return 0.0;
+
+    if (x >= 0.0 && x < size)
+        return x;
+
+    x = fmod(x, (double)size);
+    if (x < 0.0)
+        x += size;
+
+    if (x >= size || x < 0.0)
+        x = 0.0;
 
     return x;
 }
@@ -1382,6 +1354,13 @@ Osc_readframes_ii(Osc *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
 
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
     fr = PyFloat_AS_DOUBLE(self->freq);
     ph = PyFloat_AS_DOUBLE(self->phase);
     inc = fr * size / self->sr;
@@ -1397,16 +1376,8 @@ Osc_readframes_ii(Osc *self)
         if (pos >= size)
             pos -= size;
 
-        if (pos < 0 || pos >= size)
-        {
-            pos = fmod(pos, size);
-            if (pos < 0)
-                pos += size;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= size)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
 
         ipart = (T_SIZE_T)pos;
         fpart = pos - ipart;
@@ -1424,6 +1395,13 @@ Osc_readframes_ai(Osc *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
 
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
     MYFLT *fr = Stream_getData((Stream *)self->freq_stream);
     ph = PyFloat_AS_DOUBLE(self->phase);
     ph *= size;
@@ -1440,16 +1418,8 @@ Osc_readframes_ai(Osc *self)
         if (pos >= size)
             pos -= size;
 
-        if (pos < 0 || pos >= size)
-        {
-            pos = fmod(pos, size);
-            if (pos < 0)
-                pos += size;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= size)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
 
         ipart = (T_SIZE_T)pos;
         fpart = pos - ipart;
@@ -1467,6 +1437,13 @@ Osc_readframes_ia(Osc *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
 
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
     fr = PyFloat_AS_DOUBLE(self->freq);
     MYFLT *ph = Stream_getData((Stream *)self->phase_stream);
     inc = fr * size / self->sr;
@@ -1481,16 +1458,8 @@ Osc_readframes_ia(Osc *self)
         if (pos >= size)
             pos -= size;
 
-        if (pos < 0 || pos >= size)
-        {
-            pos = fmod(pos, size);
-            if (pos < 0)
-                pos += size;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= size)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
 
         ipart = (T_SIZE_T)pos;
         fpart = pos - ipart;
@@ -1508,6 +1477,13 @@ Osc_readframes_aa(Osc *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
 
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
     MYFLT *fr = Stream_getData((Stream *)self->freq_stream);
     MYFLT *ph = Stream_getData((Stream *)self->phase_stream);
 
@@ -1524,16 +1500,8 @@ Osc_readframes_aa(Osc *self)
         if (pos >= size)
             pos -= size;
 
-        if (pos < 0 || pos >= size)
-        {
-            pos = fmod(pos, size);
-            if (pos < 0)
-                pos += size;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= size)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
 
         ipart = (T_SIZE_T)pos;
         fpart = pos - ipart;
@@ -1872,6 +1840,13 @@ OscLoop_readframes_ii(OscLoop *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
 
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
     fr = PyFloat_AS_DOUBLE(self->freq);
     feed = _clip(PyFloat_AS_DOUBLE(self->feedback)) * size;
     inc = fr * size / self->sr;
@@ -1887,16 +1862,8 @@ OscLoop_readframes_ii(OscLoop *self)
         else if (pos < 0)
             pos += size;
 
-        if (pos < 0 || pos >= size)
-        {
-            pos = MYFMOD(pos, size);
-            if (pos < 0)
-                pos += size;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= size)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
 
         ipart = (T_SIZE_T)pos;
         self->data[i] = self->lastValue = tablelist[ipart] + (tablelist[ipart + 1] - tablelist[ipart]) * (pos - ipart);
@@ -1912,6 +1879,13 @@ OscLoop_readframes_ai(OscLoop *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
 
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
     MYFLT *fr = Stream_getData((Stream *)self->freq_stream);
     feed = _clip(PyFloat_AS_DOUBLE(self->feedback)) * size;
 
@@ -1929,16 +1903,8 @@ OscLoop_readframes_ai(OscLoop *self)
         else if (pos < 0)
             pos += size;
 
-        if (pos < 0 || pos >= size)
-        {
-            pos = MYFMOD(pos, size);
-            if (pos < 0)
-                pos += size;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= size)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
 
         ipart = (T_SIZE_T)pos;
         self->data[i] = self->lastValue = tablelist[ipart] + (tablelist[ipart + 1] - tablelist[ipart]) * (pos - ipart);
@@ -1953,6 +1919,13 @@ OscLoop_readframes_ia(OscLoop *self)
     T_SIZE_T ipart;
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
+
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
 
     fr = PyFloat_AS_DOUBLE(self->freq);
     MYFLT *fd = Stream_getData((Stream *)self->feedback_stream);
@@ -1970,16 +1943,8 @@ OscLoop_readframes_ia(OscLoop *self)
         else if (pos < 0)
             pos += size;
 
-        if (pos < 0 || pos >= size)
-        {
-            pos = MYFMOD(pos, size);
-            if (pos < 0)
-                pos += size;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= size)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
 
         ipart = (T_SIZE_T)pos;
         self->data[i] = self->lastValue = tablelist[ipart] + (tablelist[ipart + 1] - tablelist[ipart]) * (pos - ipart);
@@ -1994,6 +1959,13 @@ OscLoop_readframes_aa(OscLoop *self)
     T_SIZE_T ipart;
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
+
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
 
     MYFLT *fr = Stream_getData((Stream *)self->freq_stream);
     MYFLT *fd = Stream_getData((Stream *)self->feedback_stream);
@@ -2013,16 +1985,8 @@ OscLoop_readframes_aa(OscLoop *self)
         else if (pos < 0)
             pos += size;
 
-        if (pos < 0 || pos >= size)
-        {
-            pos = MYFMOD(pos, size);
-            if (pos < 0)
-                pos += size;
-
-            /* Negative remainders can round up to the endpoint. */
-            if (pos >= size)
-                pos = 0;
-        }
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
 
         ipart = (T_SIZE_T)pos;
         self->data[i] = self->lastValue = tablelist[ipart] + (tablelist[ipart + 1] - tablelist[ipart]) * (pos - ipart);
@@ -2334,6 +2298,13 @@ OscTrig_readframes_ii(OscTrig *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
 
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
     fr = PyFloat_AS_DOUBLE(self->freq);
     ph = PyFloat_AS_DOUBLE(self->phase);
     MYFLT *tr = Stream_getData((Stream *)self->trig_stream);
@@ -2355,6 +2326,9 @@ OscTrig_readframes_ii(OscTrig *self)
 
         if (pos >= size)
             pos -= size;
+
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
 
         ipart = (T_SIZE_T)pos;
         fpart = pos - ipart;
@@ -2372,6 +2346,13 @@ OscTrig_readframes_ai(OscTrig *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
 
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
     MYFLT *fr = Stream_getData((Stream *)self->freq_stream);
     ph = PyFloat_AS_DOUBLE(self->phase);
     MYFLT *tr = Stream_getData((Stream *)self->trig_stream);
@@ -2396,6 +2377,9 @@ OscTrig_readframes_ai(OscTrig *self)
         if (pos >= size)
             pos -= size;
 
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
+
         ipart = (T_SIZE_T)pos;
         fpart = pos - ipart;
         self->data[i] = (*self->interp_func_ptr)(tablelist, ipart, fpart, size);
@@ -2411,6 +2395,13 @@ OscTrig_readframes_ia(OscTrig *self)
     T_SIZE_T ipart;
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
+
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
 
     fr = PyFloat_AS_DOUBLE(self->freq);
     MYFLT *ph = Stream_getData((Stream *)self->phase_stream);
@@ -2434,6 +2425,9 @@ OscTrig_readframes_ia(OscTrig *self)
         if (pos >= size)
             pos -= size;
 
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
+
         ipart = (T_SIZE_T)pos;
         fpart = pos - ipart;
         self->data[i] = (*self->interp_func_ptr)(tablelist, ipart, fpart, size);
@@ -2449,6 +2443,13 @@ OscTrig_readframes_aa(OscTrig *self)
     T_SIZE_T ipart;
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
+
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
 
     MYFLT *fr = Stream_getData((Stream *)self->freq_stream);
     MYFLT *ph = Stream_getData((Stream *)self->phase_stream);
@@ -2473,6 +2474,9 @@ OscTrig_readframes_aa(OscTrig *self)
 
         if (pos >= size)
             pos -= size;
+
+        if (!(pos >= 0 && pos < size))
+            pos = Osc_clip(pos, size);
 
         ipart = (T_SIZE_T)pos;
         fpart = pos - ipart;
@@ -3237,6 +3241,13 @@ Pointer_readframes_a(Pointer *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
 
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
+
     MYFLT *pha = Stream_getData((Stream *)self->index_stream);
 
     for (i = 0; i < self->bufsize; i++)
@@ -3545,6 +3556,13 @@ Pointer2_readframes_a(Pointer2 *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
     double tableSr = TableStream_getSamplingRate((TableStream *)self->table);
+
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+            self->data[i] = 0.0;
+        return;
+    }
 
     MYFLT *pha = Stream_getData((Stream *)self->index_stream);
 
@@ -5330,6 +5348,16 @@ TableRead_readframes_i(TableRead *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
 
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+        {
+            self->trigsBuffer[i] = 0.0;
+            self->data[i] = 0.0;
+        }
+        return;
+    }
+
     fr = PyFloat_AS_DOUBLE(self->freq);
     inc = fr * size / self->sr;
 
@@ -5352,16 +5380,20 @@ TableRead_readframes_i(TableRead *self)
             else
                 self->init = 0;
 
-            self->pointerPos = size + self->pointerPos;
+            self->pointerPos = Osc_clip(self->pointerPos, size);
         }
         else if (self->pointerPos >= size && self->go)
         {
             self->trigsBuffer[i] = 1.0;
 
             if (self->loop == 1)
-                self->pointerPos -= size;
+                self->pointerPos = Osc_clip(self->pointerPos, size);
             else
                 self->go = 0;
+        }
+        else if (!isfinite(self->pointerPos))
+        {
+            self->pointerPos = 0.0;
         }
 
         if (self->go == 1)
@@ -5391,6 +5423,16 @@ TableRead_readframes_a(TableRead *self)
     MYFLT *tablelist = TableStream_getData((TableStream *)self->table);
     T_SIZE_T size = TableStream_getSize((TableStream *)self->table);
 
+    if (size <= 0)
+    {
+        for (i = 0; i < self->bufsize; i++)
+        {
+            self->trigsBuffer[i] = 0.0;
+            self->data[i] = 0.0;
+        }
+        return;
+    }
+
     MYFLT *fr = Stream_getData((Stream *)self->freq_stream);
 
     sizeOnSr = size / self->sr;
@@ -5414,16 +5456,20 @@ TableRead_readframes_a(TableRead *self)
             else
                 self->init = 0;
 
-            self->pointerPos = size + self->pointerPos;
+            self->pointerPos = Osc_clip(self->pointerPos, size);
         }
         else if (self->pointerPos >= size && self->go)
         {
             self->trigsBuffer[i] = 1.0;
 
             if (self->loop == 1)
-                self->pointerPos -= size;
+                self->pointerPos = Osc_clip(self->pointerPos, size);
             else
                 self->go = 0;
+        }
+        else if (!isfinite(self->pointerPos))
+        {
+            self->pointerPos = 0.0;
         }
 
         if (self->go == 1)
