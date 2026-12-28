@@ -1,0 +1,218 @@
+{
+  "2_impulse": {
+    "samples": 6144,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "2_tone": {
+    "samples": 6144,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "2_reverse": {
+    "samples": 6144,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "2_rate": {
+    "samples": 6144,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "2_ramp": {
+    "samples": 6144,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "2_short": {
+    "samples": 6144,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "2_silence": {
+    "samples": 6144,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "2_change": {
+    "samples": 6144,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "50_impulse": {
+    "samples": 104448,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "50_tone": {
+    "samples": 104448,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "50_reverse": {
+    "samples": 104448,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "50_rate": {
+    "samples": 104448,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "50_ramp": {
+    "samples": 104448,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "50_short": {
+    "samples": 104448,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "50_silence": {
+    "samples": 104448,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "50_change": {
+    "samples": 104448,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "64_impulse": {
+    "samples": 133120,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "64_tone": {
+    "samples": 133120,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "64_reverse": {
+    "samples": 133120,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "64_rate": {
+    "samples": 133120,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "64_ramp": {
+    "samples": 133120,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "64_short": {
+    "samples": 133120,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "64_silence": {
+    "samples": 133120,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  },
+  "64_change": {
+    "samples": 133120,
+    "bits": 32,
+    "max_abs": 0.0,
+    "rms": 0.0,
+    "differing": 0,
+    "first": null,
+    "channels": []
+  }
+}
