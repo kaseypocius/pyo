@@ -49,6 +49,8 @@ typedef struct
     MYFLT startPos;
     double pointerPos;
     MYFLT *samplesBuffer;
+    MYFLT *scratch;
+    T_SIZE_T scratchFrames;
     MYFLT *trigsBuffer;
     TriggerStream *trig_stream;
     int init;
@@ -92,9 +94,7 @@ SfPlayer_readframes_i(SfPlayer *self)
     }
 
     delta = MYFABS(sp) * self->srScale;
-    double max_buflen_d = (double)(SFPLAYER_MAX_TOTLEN / self->sndChnls);
-    if (max_buflen_d < (double)(self->bufsize + 64))
-        max_buflen_d = (double)(self->bufsize + 64);
+    double max_buflen_d = (double)self->scratchFrames;
     if (!isfinite((double)delta) || (double)self->bufsize * (double)delta + 64.5 > max_buflen_d)
     {
         delta = (MYFLT)((max_buflen_d - 64.5) / (double)self->bufsize);
@@ -104,8 +104,19 @@ SfPlayer_readframes_i(SfPlayer *self)
 
     buflen = (T_SIZE_T)(self->bufsize * delta + 0.5) + 64;
     totlen = (T_SIZE_T)self->sndChnls * buflen;
-    buffer = (MYFLT *)PyMem_RawCalloc(totlen, sizeof(MYFLT));
-    buffer2_flat = (MYFLT *)PyMem_RawCalloc(totlen, sizeof(MYFLT));
+    if (self->scratch != NULL && buflen <= self->scratchFrames)
+    {
+        buffer = self->scratch;
+        buffer2_flat = buffer + totlen;
+        /* Short reads need zero padding. De-interleaving writes the entire second half. */
+        memset(buffer, 0, totlen * sizeof(MYFLT));
+    }
+    else
+    {
+        /* Retain the original smaller requests if reservation failed. */
+        buffer = (MYFLT *)PyMem_RawCalloc(totlen, sizeof(MYFLT));
+        buffer2_flat = (MYFLT *)PyMem_RawCalloc(totlen, sizeof(MYFLT));
+    }
     if (buffer == NULL || buffer2_flat == NULL)
     {
         PyMem_RawFree(buffer);
@@ -162,23 +173,13 @@ SfPlayer_readframes_i(SfPlayer *self)
 
             if (self->loop != 0 && pad > 0)   /* wrap around and read new samples if loop */
             {
-                MYFLT *buftemp = (MYFLT *)PyMem_RawCalloc((size_t)pad, sizeof(MYFLT));
-                if (buftemp != NULL)
-                {
-                    sf_count_t sp_pos = (sf_count_t)self->startPos;
-                    if (sp_pos < 0)
-                        sp_pos = 0;
-                    else if (sp_pos > self->sndSize)
-                        sp_pos = self->sndSize;
-                    sf_seek(self->sf, sp_pos, SEEK_SET);
-                    SF_READ(self->sf, buftemp, pad);
-
-                    for (i = 0; i < pad; i++)
-                    {
-                        buffer[i + shortbuflen * self->sndChnls] = buftemp[i];
-                    }
-                    PyMem_RawFree(buftemp);
-                }
+                sf_count_t sp_pos = (sf_count_t)self->startPos;
+                if (sp_pos < 0)
+                    sp_pos = 0;
+                else if (sp_pos > self->sndSize)
+                    sp_pos = self->sndSize;
+                sf_seek(self->sf, sp_pos, SEEK_SET);
+                SF_READ(self->sf, buffer + shortbuflen * self->sndChnls, pad);
             }
         }
         else /* without zero padding */
@@ -267,38 +268,18 @@ SfPlayer_readframes_i(SfPlayer *self)
 
             if (self->loop != 0 && padlen > 0)   /* wrap around and read new samples if loop */
             {
-                MYFLT *buftemp = (MYFLT *)PyMem_RawCalloc((size_t)padlen, sizeof(MYFLT));
-                if (buftemp != NULL)
-                {
-                    sf_count_t seek_pos = (sf_count_t)startPos - pad_frames;
-                    if (seek_pos < 0)
-                        seek_pos = 0;
-                    sf_seek(self->sf, seek_pos, SEEK_SET);
-                    SF_READ(self->sf, buftemp, padlen);
-
-                    for (i = 0; i < padlen; i++)
-                    {
-                        buffer[i] = buftemp[i];
-                    }
-                    PyMem_RawFree(buftemp);
-                }
+                sf_count_t seek_pos = (sf_count_t)startPos - pad_frames;
+                if (seek_pos < 0)
+                    seek_pos = 0;
+                sf_seek(self->sf, seek_pos, SEEK_SET);
+                SF_READ(self->sf, buffer, padlen);
             }
 
             if (shortbuflen > 0)
             {
                 int shortlen = shortbuflen * self->sndChnls;
-                MYFLT *buftemp2 = (MYFLT *)PyMem_RawCalloc((size_t)shortlen, sizeof(MYFLT));
-                if (buftemp2 != NULL)
-                {
-                    sf_seek(self->sf, 0, SEEK_SET); /* sets position pointer in the file */
-                    SF_READ(self->sf, buftemp2, shortlen);
-
-                    for (i = 0; i < shortlen; i++)
-                    {
-                        buffer[i + padlen] = buftemp2[i];
-                    }
-                    PyMem_RawFree(buftemp2);
-                }
+                sf_seek(self->sf, 0, SEEK_SET);
+                SF_READ(self->sf, buffer + padlen, shortlen);
             }
         }
         else /* without zero padding */
@@ -363,8 +344,11 @@ SfPlayer_readframes_i(SfPlayer *self)
     }
 
 cleanup:
-    PyMem_RawFree(buffer);
-    PyMem_RawFree(buffer2_flat);
+    if (buffer != self->scratch)
+    {
+        PyMem_RawFree(buffer);
+        PyMem_RawFree(buffer2_flat);
+    }
 }
 
 static void
@@ -403,6 +387,7 @@ SfPlayer_dealloc(SfPlayer* self)
     if (self->sf != NULL)
         sf_close(self->sf);
 
+    PyMem_RawFree(self->scratch);
     PyMem_RawFree(self->trigsBuffer);
     PyMem_RawFree(self->samplesBuffer);
     SfPlayer_clear(self);
@@ -464,6 +449,17 @@ SfPlayer_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     self->sndSr = self->info.samplerate;
     self->sndChnls = self->info.channels;
     self->srScale = self->sndSr / self->sr;
+
+    /* setPath preserves channel count. Reserve both planes for any speed
+       allowed by the existing read limit, including signal-rate changes. */
+    if (self->sndChnls > 0)
+    {
+        self->scratchFrames = SFPLAYER_MAX_TOTLEN / self->sndChnls;
+        if (self->scratchFrames < self->bufsize + 64)
+            self->scratchFrames = self->bufsize + 64;
+        self->scratch = (MYFLT *)PyMem_RawCalloc(self->scratchFrames,
+                                                 2 * sizeof(MYFLT) * self->sndChnls);
+    }
 
     self->samplesBuffer = (MYFLT *)PyMem_RawRealloc(self->samplesBuffer, self->bufsize * self->sndChnls * sizeof(MYFLT));
     self->trigsBuffer = (MYFLT *)PyMem_RawRealloc(self->trigsBuffer, self->bufsize * sizeof(MYFLT));
